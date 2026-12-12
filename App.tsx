@@ -12,6 +12,7 @@ import {
   SafeAreaProvider,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
+import { colors, fontFamilies, spacing, typography } from '@/theme';
 
 function App() {
   useEffect(() => {
@@ -55,25 +56,24 @@ function AppContent() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.background,
     justifyContent: 'center',
-    paddingHorizontal: 24,
-    gap: 12,
+    paddingHorizontal: spacing.pageMargin,
+    gap: spacing.gutterMd,
   },
   serifRegular: {
-    fontFamily: 'InstrumentSerif-Regular',
-    fontSize: 28,
-    color: '#0F172A',
+    ...typography.headlineLg,
+    color: colors.onBackground,
   },
   serifItalic: {
-    fontFamily: 'InstrumentSerif-Italic',
-    fontSize: 24,
-    color: '#1B727E',
+    ...typography.headlineMd,
+    fontFamily: fontFamilies.serifItalic,
+    color: colors.secondary,
   },
   sansRegular: {
-    fontFamily: 'PlusJakartaSans-Medium',
-    fontSize: 16,
-    color: '#0F172A',
+    ...typography.bodyLg,
+    fontFamily: fontFamilies.sansMedium,
+    color: colors.onBackground,
   },
 });
 
