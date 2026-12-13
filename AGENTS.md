@@ -24,6 +24,10 @@ Instructions for AI coding agents working in `C:\Tarsy`.
   - `src/theme/motion.ts` — `motion` curves/durations and `aiCoreStates`.
 - `src/shared/` — Shared utilities and barrel exports (`src/shared/index.ts`, `src/shared/utils/index.ts`):
   - `src/shared/utils/responsive.ts` — Responsive sizing & breakpoint utilities (`useResponsive`, `normalize`, `normalizeFont`, `normalizeVertical`, `ms`, `wp`, `hp`, `rf`, `isTablet`, `SCREEN_WIDTH`, `SCREEN_HEIGHT`, `dimensionSubscription`).
+- `src/domain/` — Pure TypeScript domain models, Zod schemas, and helpers (`src/domain/types/user.ts`).
+- `src/repositories/` — Storage-agnostic interfaces (`interfaces/`) and MMKV implementations (`mmkv/storage.ts`, `mmkv/mmkvSettingsRepository.ts`).
+- `src/store/` — Redux Toolkit store (`index.ts`, `hooks.ts`, `slices/userSlice.ts`).
+- `src/features/` — Feature-first UI modules (`onboarding/`, `home/`).
 - `src/assets/fonts/` — Linked static `.ttf` fonts.
 - `src/assets/bootsplash/` — Generated BootSplash manifest and PNG assets (`tarsy-logo.png` source in `src/assets/`).
 - `react-native.config.js` — Declares `./src/assets/fonts/` for asset linking.
