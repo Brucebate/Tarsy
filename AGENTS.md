@@ -13,6 +13,7 @@ Instructions for AI coding agents working in `C:\Tarsy`.
 
 - `App.tsx` — Root React Native component (hides BootSplash on mount via `BootSplash.hide({ fade: true })`).
 - `index.js` — AppRegistry entry point (`app.json` name: `Tarsy`).
+- `docs/prd.md` — Product Requirements Document (product scope, MVP/P1/P2 requirements, architecture, data models, tool allowlist, phased plan, and acceptance criteria).
 - `src/tarsy_design_system.md` — Canonical TARSY design system specification (colors, typography, spacing, shapes, motion, voice & content).
 - `src/theme/` — Typed React Native theme tokens implementing `src/tarsy_design_system.md`:
   - `src/theme/index.ts` — Barrel exports and unified `theme` object.
