@@ -92,3 +92,9 @@ if (PermissionsAndroid) {
   PermissionsAndroid.check = jest.fn().mockResolvedValue(true);
   PermissionsAndroid.request = jest.fn().mockResolvedValue('granted');
 }
+
+jest.mock('react-native-config', () => ({
+  __esModule: true,
+  Config: {},
+  default: {},
+}));
