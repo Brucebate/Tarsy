@@ -27,7 +27,9 @@ Instructions for AI coding agents working in `C:\Tarsy`.
 - `src/domain/` — Pure TypeScript domain models, Zod schemas, and helpers (`src/domain/types/user.ts`).
 - `src/repositories/` — Storage-agnostic interfaces (`interfaces/`) and MMKV implementations (`mmkv/storage.ts`, `mmkv/mmkvSettingsRepository.ts`).
 - `src/store/` — Redux Toolkit store (`index.ts`, `hooks.ts`, `slices/userSlice.ts`).
-- `src/features/` — Feature-first UI modules (`onboarding/`, `home/`).
+- `src/app/` — Navigation shell and custom chrome (`navigation/MainNavigator.tsx`, `components/FloatingTabBar.tsx`).
+- `src/services/` — Device & platform integrations (`voice/speechToText.ts` wrapping Android `TarsySpeechModule`).
+- `src/features/` — Feature-first UI modules (`onboarding/`, `home/`, `chat/`, `memories/`, `tasks/`, `settings/`).
 - `src/assets/fonts/` — Linked static `.ttf` fonts.
 - `src/assets/bootsplash/` — Generated BootSplash manifest and PNG assets (`tarsy-logo.png` source in `src/assets/`).
 - `react-native.config.js` — Declares `./src/assets/fonts/` for asset linking.

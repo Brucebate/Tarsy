@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, Easing, View } from 'react-native';
 import { useResponsive } from '@/shared';
-import { colors, radius } from '@/theme';
+import { colors } from '@/theme';
+import { styles } from './OnboardingIllustration.styles';
 
 interface WaveBarSpec {
   id: string;
@@ -124,14 +125,3 @@ export function OnboardingIllustration() {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bar: {
-    borderRadius: radius.full,
-  },
-});

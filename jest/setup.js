@@ -55,9 +55,14 @@ jest.mock('lucide-react-native', () => {
 });
 
 jest.mock('react-native-safe-area-context', () => {
+  const React = require('react');
   const insets = { top: 0, right: 0, bottom: 0, left: 0 };
   const frame = { x: 0, y: 0, width: 375, height: 812 };
+  const SafeAreaInsetsContext = React.createContext(insets);
+  const SafeAreaFrameContext = React.createContext(frame);
   return {
+    SafeAreaInsetsContext,
+    SafeAreaFrameContext,
     SafeAreaProvider: ({ children }) => children,
     SafeAreaView: ({ children }) => children,
     useSafeAreaInsets: () => insets,
@@ -71,3 +76,19 @@ jest.mock('lottie-react-native', () => {
   const { View } = require('react-native');
   return props => React.createElement(View, props);
 });
+
+const { NativeModules, PermissionsAndroid } = require('react-native');
+
+NativeModules.TarsySpeech = {
+  isAvailable: jest.fn().mockResolvedValue(true),
+  startListening: jest.fn().mockResolvedValue(undefined),
+  stopListening: jest.fn().mockResolvedValue(undefined),
+  cancelListening: jest.fn().mockResolvedValue(undefined),
+  addListener: jest.fn(),
+  removeListeners: jest.fn(),
+};
+
+if (PermissionsAndroid) {
+  PermissionsAndroid.check = jest.fn().mockResolvedValue(true);
+  PermissionsAndroid.request = jest.fn().mockResolvedValue('granted');
+}

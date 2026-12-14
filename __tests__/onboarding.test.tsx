@@ -133,13 +133,13 @@ test('completing onboarding saves user name and transitions to personalized Home
   expect(store.getState().user.userName).toBe('Karan');
   expect(settingsRepository.getUserProfile().userName).toBe('Karan');
   expect(
-    root.findByProps({ children: 'Personalized Identity Active' }),
-  ).toBeTruthy();
-  expect(
     root.findByProps({
-      children:
-        'TARSY will address you as Karan across briefings, memory recall, and task reminders.',
+      children: 'Your private second brain is ready on this device.',
     }),
+  ).toBeTruthy();
+  expect(root.findByProps({ children: 'Karan.' })).toBeTruthy();
+  expect(
+    root.findByProps({ accessibilityLabel: 'Voice Assistant' }),
   ).toBeTruthy();
 
   await ReactTestRenderer.act(async () => {

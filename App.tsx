@@ -5,6 +5,7 @@
  * @format
  */
 
+import { NavigationContainer } from '@react-navigation/native';
 import { useEffect } from 'react';
 import { StatusBar } from 'react-native';
 import BootSplash from 'react-native-bootsplash';
@@ -13,7 +14,7 @@ import {
   initialWindowMetrics,
 } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
-import { HomeScreen } from '@/features/home/screens/HomeScreen';
+import { MainNavigator } from '@/app/navigation/MainNavigator';
 import { OnboardingScreen } from '@/features/onboarding/screens/OnboardingScreen';
 import { store } from '@/store';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
@@ -50,7 +51,15 @@ function AppRoot() {
     return null;
   }
 
-  return hasCompletedOnboarding ? <HomeScreen /> : <OnboardingScreen />;
+  if (!hasCompletedOnboarding) {
+    return <OnboardingScreen />;
+  }
+
+  return (
+    <NavigationContainer>
+      <MainNavigator />
+    </NavigationContainer>
+  );
 }
 
 export default App;

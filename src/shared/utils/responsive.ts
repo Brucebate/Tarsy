@@ -74,6 +74,32 @@ export const hp = (percent: number) => (height * percent) / 100;
 
 export const rf = (percent: number) => rfPercentage(percent);
 
+export const responsiveFont = (size: number) => {
+  let newSize = ms(size, 0.25);
+  if (width <= 360) {
+    newSize *= 0.95;
+  }
+  if (isTablet()) {
+    newSize *= 1.08;
+  }
+  return Math.round(PixelRatio.roundToNearestPixel(newSize));
+};
+
+export const responsiveText = <
+  T extends { fontSize: number; lineHeight?: number },
+>(
+  preset: T,
+): Omit<T, 'fontSize' | 'lineHeight'> & {
+  fontSize: number;
+  lineHeight?: number;
+} => ({
+  ...preset,
+  fontSize: responsiveFont(preset.fontSize),
+  ...(preset.lineHeight !== undefined
+    ? { lineHeight: responsiveFont(preset.lineHeight) }
+    : {}),
+});
+
 export const SCREEN_WIDTH = width;
 export const SCREEN_HEIGHT = height;
 

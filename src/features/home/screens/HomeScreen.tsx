@@ -1,53 +1,28 @@
-import { useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import { useNavigation } from '@react-navigation/native';
+import { ArrowRight, Bell, BookOpen, Mic, Sparkles } from 'lucide-react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  getTimeOfDayGreeting,
-  sanitizeUserName,
-} from '@/domain/types/user';
+import { MainTabParamList } from '@/app/navigation/MainNavigator';
+import { getTimeOfDayGreeting } from '@/domain/types/user';
 import { useResponsive } from '@/shared';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import { resetOnboarding, updateUserName } from '@/store/slices/userSlice';
-import {
-  borders,
-  colors,
-  fontFamilies,
-  radius,
-  spacing,
-  tabularNumsStyle,
-  typography,
-} from '@/theme';
+import { useAppSelector } from '@/store/hooks';
+import { colors, spacing, tabularNumsStyle } from '@/theme';
+import { styles } from './HomeScreen.styles';
+
+type HomeNavProp = BottomTabNavigationProp<MainTabParamList, 'Home'>;
 
 /**
- * Post-onboarding personalized TARSY Home screen addressing the user by their saved name.
+ * Clean editorial TARSY Home workspace greeting the user by name with quick capture and overview cards.
  */
 export function HomeScreen() {
-  const dispatch = useAppDispatch();
+  const navigation = useNavigation<HomeNavProp>();
   const userName = useAppSelector(state => state.user.userName);
   const insets = useSafeAreaInsets();
   const { normalizeFont, isTablet, normalize } = useResponsive();
 
-  const [isEditingName, setIsEditingName] = useState(false);
-  const [draftName, setDraftName] = useState(userName);
-
   const greetingPrefix = getTimeOfDayGreeting();
   const displayName = userName || 'Engineer';
-
-  const handleSaveName = () => {
-    const cleaned = sanitizeUserName(draftName);
-    if (!cleaned) {
-      return;
-    }
-    dispatch(updateUserName(cleaned));
-    setIsEditingName(false);
-  };
 
   return (
     <View
@@ -55,7 +30,6 @@ export function HomeScreen() {
         styles.root,
         {
           paddingTop: insets.top,
-          paddingBottom: insets.bottom,
         },
       ]}
     >
@@ -66,15 +40,12 @@ export function HomeScreen() {
           {
             paddingHorizontal: isTablet ? normalize(48) : spacing.pageMargin,
             maxWidth: isTablet ? normalize(640) : undefined,
+            paddingBottom: insets.bottom + normalize(84),
           },
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.statusRow}>
-          <View style={styles.statusDot} />
-          <Text style={styles.statusTag}>TARSY CORE ONLINE · LOCAL-FIRST</Text>
-        </View>
-
+        {/* Personalized Instrument Serif greeting */}
         <Text
           style={[
             styles.greetingHeadline,
@@ -85,225 +56,152 @@ export function HomeScreen() {
           ]}
         >
           {greetingPrefix},{' '}
-          <Text style={styles.greetingName}>{displayName}.</Text>
+          <Text style={styles.greetingName}>{`${displayName}.`}</Text>
         </Text>
 
         <Text style={styles.subtitle}>
-          Your personal intelligence workspace is ready on this device.
+          Your private second brain is ready on this device.
         </Text>
 
-        <View style={styles.card}>
-          <Text style={styles.cardTag}>ON-DEVICE STORAGE · MMKV</Text>
-          <Text style={styles.cardTitle}>Personalized Identity Active</Text>
-          <Text style={styles.cardBody}>
-            {`TARSY will address you as ${displayName} across briefings, memory recall, and task reminders.`}
-          </Text>
+        {/* Quick Ask & Voice Capture Entry */}
+        <View style={styles.quickAskCard}>
+          <Pressable
+            onPress={() => navigation.navigate('Assistant')}
+            accessibilityRole="button"
+            accessibilityLabel="Ask or capture a thought"
+            style={styles.quickAskPromptButton}
+          >
+            <Sparkles
+              size={normalize(18)}
+              color={colors.secondary}
+              strokeWidth={1.8}
+            />
+            <Text style={styles.quickAskPlaceholder} numberOfLines={1}>
+              Ask TARSY or capture a thought...
+            </Text>
+          </Pressable>
 
-          <View style={styles.metricsRow}>
-            <View style={styles.metricPill}>
-              <Text style={[styles.metricValue, tabularNumsStyle]}>0</Text>
-              <Text style={styles.metricLabel}>Memories</Text>
-            </View>
-            <View style={styles.metricPill}>
-              <Text style={[styles.metricValue, tabularNumsStyle]}>0</Text>
-              <Text style={styles.metricLabel}>Tasks</Text>
-            </View>
+          <Pressable
+            onPress={() =>
+              navigation.navigate('Assistant', { startVoice: true })
+            }
+            accessibilityRole="button"
+            accessibilityLabel="Start voice capture"
+            style={({ pressed }) => [
+              styles.quickMicButton,
+              { width: normalize(40), height: normalize(40) },
+              pressed && styles.pressedOpacity,
+            ]}
+          >
+            <Mic size={normalize(18)} color={colors.onPrimary} strokeWidth={2} />
+          </Pressable>
+        </View>
+
+        {/* Overview metrics */}
+        <View style={styles.metricsRow}>
+          <Pressable
+            onPress={() => navigation.navigate('Memories')}
+            style={({ pressed }) => [
+              styles.metricCard,
+              pressed && styles.pressedOpacity,
+            ]}
+          >
+            <Text style={[styles.metricValue, tabularNumsStyle]}>0</Text>
+            <Text style={styles.metricLabel}>Memories</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => navigation.navigate('Tasks')}
+            style={({ pressed }) => [
+              styles.metricCard,
+              pressed && styles.pressedOpacity,
+            ]}
+          >
+            <Text style={[styles.metricValue, tabularNumsStyle]}>0</Text>
+            <Text style={styles.metricLabel}>Pending Tasks</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => navigation.navigate('Tasks')}
+            style={({ pressed }) => [
+              styles.metricCard,
+              pressed && styles.pressedOpacity,
+            ]}
+          >
+            <Text style={[styles.metricValue, tabularNumsStyle]}>0</Text>
+            <Text style={styles.metricLabel}>Reminders</Text>
+          </Pressable>
+        </View>
+
+        {/* Section: Today's Focus */}
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Today&apos;s Focus</Text>
+          <Pressable
+            onPress={() => navigation.navigate('Tasks')}
+            hitSlop={8}
+            style={styles.sectionLink}
+          >
+            <Text style={styles.sectionLinkText}>View Tasks</Text>
+            <ArrowRight
+              size={normalize(14)}
+              color={colors.secondary}
+              strokeWidth={2}
+            />
+          </Pressable>
+        </View>
+
+        <View style={styles.featureCard}>
+          <View style={styles.featureIconWrap}>
+            <Bell
+              size={normalize(18)}
+              color={colors.secondary}
+              strokeWidth={1.8}
+            />
+          </View>
+          <View style={styles.featureCopy}>
+            <Text style={styles.featureTitle}>No reminders due today</Text>
+            <Text style={styles.featureBody}>
+              Ask TARSY to schedule a reminder, or add one manually from Tasks.
+            </Text>
           </View>
         </View>
 
-        {isEditingName ? (
-          <View style={styles.editCard}>
-            <Text style={styles.editLabel}>Update your name</Text>
-            <TextInput
-              value={draftName}
-              onChangeText={setDraftName}
-              placeholder="Enter name"
-              placeholderTextColor={colors.outlineVariant}
-              autoCapitalize="words"
-              maxLength={32}
-              style={styles.editInput}
+        {/* Section: Memory Vault */}
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Recent Knowledge</Text>
+          <Pressable
+            onPress={() => navigation.navigate('Memories')}
+            hitSlop={8}
+            style={styles.sectionLink}
+          >
+            <Text style={styles.sectionLinkText}>Open Vault</Text>
+            <ArrowRight
+              size={normalize(14)}
+              color={colors.secondary}
+              strokeWidth={2}
             />
-            <View style={styles.editActions}>
-              <Pressable
-                onPress={() => {
-                  setDraftName(userName);
-                  setIsEditingName(false);
-                }}
-                style={styles.secondaryButton}
-              >
-                <Text style={styles.secondaryButtonText}>Cancel</Text>
-              </Pressable>
-              <Pressable onPress={handleSaveName} style={styles.saveButton}>
-                <Text style={styles.saveButtonText}>Save Name</Text>
-              </Pressable>
-            </View>
+          </Pressable>
+        </View>
+
+        <View style={styles.featureCard}>
+          <View style={styles.featureIconWrap}>
+            <BookOpen
+              size={normalize(18)}
+              color={colors.primary}
+              strokeWidth={1.8}
+            />
           </View>
-        ) : (
-          <View style={styles.actionsRow}>
-            <Pressable
-              onPress={() => {
-                setDraftName(userName);
-                setIsEditingName(true);
-              }}
-              style={styles.secondaryButton}
-            >
-              <Text style={styles.secondaryButtonText}>Edit Name</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => dispatch(resetOnboarding())}
-              style={styles.secondaryButton}
-            >
-              <Text style={styles.secondaryButtonText}>Replay Onboarding</Text>
-            </Pressable>
+          <View style={styles.featureCopy}>
+            <Text style={styles.featureTitle}>
+              Ready to save your first note
+            </Text>
+            <Text style={styles.featureBody}>
+              Capture technical fixes, decisions, and ideas—all stored locally
+              on this device.
+            </Text>
           </View>
-        )}
+        </View>
       </ScrollView>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: {
-    paddingTop: spacing.gutterXl,
-    paddingBottom: spacing.gutterXl,
-  },
-  centeredContainer: {
-    width: '100%',
-    alignSelf: 'center',
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.gutterSm,
-    marginBottom: spacing.gutterMd,
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: radius.full,
-    backgroundColor: colors.secondary,
-  },
-  statusTag: {
-    ...typography.monoSm,
-    color: colors.secondary,
-    letterSpacing: 0.8,
-  },
-  greetingHeadline: {
-    fontFamily: fontFamilies.serifRegular,
-    color: colors.onBackground,
-    letterSpacing: -0.4,
-    marginBottom: spacing.gutterSm,
-  },
-  greetingName: {
-    fontFamily: fontFamilies.serifItalic,
-    color: colors.secondary,
-  },
-  subtitle: {
-    ...typography.bodyLg,
-    color: colors.onSurfaceVariant,
-    marginBottom: spacing.gutterLg,
-  },
-  card: {
-    backgroundColor: colors.surfaceContainer,
-    borderWidth: borders.hairlineWidth,
-    borderColor: colors.outline,
-    borderRadius: radius.md,
-    padding: spacing.gutterLg,
-    marginBottom: spacing.gutterLg,
-  },
-  cardTag: {
-    ...typography.monoSm,
-    color: colors.onSurfaceVariant,
-    marginBottom: spacing.gutterSm,
-  },
-  cardTitle: {
-    ...typography.titleLg,
-    color: colors.onBackground,
-    marginBottom: spacing.gutterXs + 2,
-  },
-  cardBody: {
-    ...typography.bodyMd,
-    color: colors.onSurfaceVariant,
-    marginBottom: spacing.gutterMd,
-  },
-  metricsRow: {
-    flexDirection: 'row',
-    gap: spacing.gutterSm + 4,
-  },
-  metricPill: {
-    flex: 1,
-    backgroundColor: colors.background,
-    borderWidth: borders.hairlineWidth,
-    borderColor: colors.outline,
-    borderRadius: radius.default,
-    paddingVertical: spacing.gutterSm + 4,
-    paddingHorizontal: spacing.gutterMd,
-  },
-  metricValue: {
-    ...typography.titleLg,
-    color: colors.onBackground,
-  },
-  metricLabel: {
-    ...typography.labelSm,
-    color: colors.onSurfaceVariant,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    gap: spacing.gutterSm + 4,
-  },
-  secondaryButton: {
-    flex: 1,
-    borderWidth: borders.hairlineWidth,
-    borderColor: colors.outlineVariant,
-    backgroundColor: colors.background,
-    borderRadius: radius.default,
-    paddingVertical: spacing.gutterSm + 4,
-    alignItems: 'center',
-  },
-  secondaryButtonText: {
-    ...typography.labelLg,
-    color: colors.onBackground,
-  },
-  editCard: {
-    backgroundColor: colors.surfaceContainer,
-    borderWidth: borders.hairlineWidth,
-    borderColor: colors.outline,
-    borderRadius: radius.md,
-    padding: spacing.gutterMd,
-    gap: spacing.gutterSm + 4,
-  },
-  editLabel: {
-    ...typography.labelLg,
-    fontFamily: fontFamilies.sansSemiBold,
-    color: colors.onBackground,
-  },
-  editInput: {
-    ...typography.bodyLg,
-    color: colors.onBackground,
-    backgroundColor: colors.background,
-    borderWidth: borders.hairlineWidth,
-    borderColor: colors.outline,
-    borderRadius: radius.default,
-    paddingHorizontal: spacing.gutterMd,
-    paddingVertical: spacing.gutterSm + 2,
-  },
-  editActions: {
-    flexDirection: 'row',
-    gap: spacing.gutterSm + 4,
-  },
-  saveButton: {
-    flex: 1,
-    backgroundColor: colors.primary,
-    borderRadius: radius.default,
-    paddingVertical: spacing.gutterSm + 4,
-    alignItems: 'center',
-  },
-  saveButtonText: {
-    ...typography.labelLg,
-    color: colors.onPrimary,
-  },
-});

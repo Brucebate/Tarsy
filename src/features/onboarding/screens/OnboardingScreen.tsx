@@ -7,10 +7,8 @@ import {
   KeyboardAvoidingView,
   NativeScrollEvent,
   NativeSyntheticEvent,
-  Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -26,14 +24,8 @@ import {
 import { useResponsive } from '@/shared';
 import { useAppDispatch } from '@/store/hooks';
 import { completeOnboarding } from '@/store/slices/userSlice';
-import {
-  borders,
-  colors,
-  fontFamilies,
-  radius,
-  spacing,
-  typography,
-} from '@/theme';
+import { colors, spacing } from '@/theme';
+import { styles } from './OnboardingScreen.styles';
 
 const LAST_STEP_INDEX = ONBOARDING_SLIDES.length - 1;
 
@@ -46,6 +38,7 @@ export function OnboardingScreen() {
   const { screenWidth, normalize, normalizeFont, isTablet } = useResponsive();
 
   const listRef = useRef<FlatList<OnboardingSlideData>>(null);
+  const personalizeScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const nameInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const [currentStep, setCurrentStep] = useState(0);
@@ -55,6 +48,8 @@ export function OnboardingScreen() {
 
   const horizontalPadding = isTablet ? normalize(48) : spacing.pageMargin;
   const maxContentWidth = isTablet ? normalize(520) : screenWidth;
+  const headerHeight = normalize(56);
+  const keyboardOffset = insets.top + headerHeight;
 
   const goToStep = useCallback(
     (step: number) => {
@@ -115,9 +110,12 @@ export function OnboardingScreen() {
         return (
           <KeyboardAvoidingView
             style={[styles.slidePage, { width: screenWidth }]}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            behavior="padding"
+            keyboardVerticalOffset={keyboardOffset}
           >
             <ScrollView
+              ref={personalizeScrollRef}
+              style={styles.fullWidth}
               contentContainerStyle={[
                 styles.personalizeScrollContent,
                 styles.centeredContainer,
@@ -155,7 +153,14 @@ export function OnboardingScreen() {
                         setNameError(null);
                       }
                     }}
-                    onFocus={() => setIsInputFocused(true)}
+                    onFocus={() => {
+                      setIsInputFocused(true);
+                      setTimeout(() => {
+                        personalizeScrollRef.current?.scrollToEnd({
+                          animated: true,
+                        });
+                      }, 100);
+                    }}
                     onBlur={() => setIsInputFocused(false)}
                     onSubmitEditing={handleLaunch}
                     placeholder="e.g., Alex"
@@ -301,6 +306,7 @@ export function OnboardingScreen() {
       handleLaunch,
       horizontalPadding,
       isInputFocused,
+      keyboardOffset,
       maxContentWidth,
       nameError,
       nameInput,
@@ -329,7 +335,7 @@ export function OnboardingScreen() {
           styles.header,
           {
             paddingHorizontal: horizontalPadding,
-            height: normalize(56),
+            height: headerHeight,
           },
         ]}
       >
@@ -398,157 +404,3 @@ export function OnboardingScreen() {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  backButton: {
-    width: 36,
-    height: 36,
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-  },
-  centeredIndicator: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    pointerEvents: 'none',
-  },
-  headerSpacer: {
-    width: 36,
-  },
-  skipText: {
-    ...typography.labelLg,
-    color: colors.onSurfaceVariant,
-  },
-  slidePage: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  fullWidth: {
-    width: '100%',
-  },
-  centeredContainer: {
-    width: '100%',
-    alignSelf: 'center',
-  },
-  introContentWrapper: {
-    flex: 1,
-    justifyContent: 'space-between',
-    paddingBottom: spacing.gutterLg,
-  },
-  introCenterBlock: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.gutterSm,
-  },
-  bottomActionGroup: {
-    width: '100%',
-    alignItems: 'center',
-  },
-  bottomLottieWrapper: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bottomWaveformWrapper: {
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-  },
-  tagText: {
-    ...typography.monoSm,
-    color: colors.secondary,
-    letterSpacing: 1,
-    marginBottom: spacing.gutterSm + 2,
-  },
-  centeredText: {
-    textAlign: 'center',
-  },
-  introHeadline: {
-    fontFamily: fontFamilies.serifRegular,
-    color: colors.onBackground,
-    textAlign: 'center',
-    letterSpacing: -0.4,
-    marginBottom: spacing.gutterMd,
-  },
-  introSubtitle: {
-    ...typography.bodyLg,
-    color: colors.onSurfaceVariant,
-    textAlign: 'center',
-    maxWidth: 320,
-  },
-  personalizeScrollContent: {
-    flexGrow: 1,
-    justifyContent: 'space-between',
-    paddingBottom: spacing.gutterLg,
-  },
-  personalizeMain: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingTop: spacing.gutterLg,
-    paddingBottom: spacing.gutterXl,
-  },
-  personalizeHeadline: {
-    fontFamily: fontFamilies.serifRegular,
-    color: colors.onBackground,
-    letterSpacing: -0.35,
-    marginBottom: spacing.gutterSm + 4,
-  },
-  personalizeSubtitle: {
-    ...typography.bodyLg,
-    color: colors.onSurfaceVariant,
-    marginBottom: spacing.gutterLg,
-  },
-  inputGroup: {
-    marginBottom: spacing.gutterLg,
-  },
-  inputLabel: {
-    ...typography.labelLg,
-    fontFamily: fontFamilies.sansSemiBold,
-    color: colors.onBackground,
-    marginBottom: spacing.gutterSm,
-  },
-  nameInput: {
-    ...typography.bodyLg,
-    color: colors.onBackground,
-    backgroundColor: colors.background,
-    borderWidth: borders.hairlineWidth,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.gutterMd,
-  },
-  errorText: {
-    ...typography.labelSm,
-    color: colors.error,
-    marginTop: spacing.gutterXs + 2,
-  },
-  primaryButton: {
-    backgroundColor: colors.primary,
-    borderRadius: radius.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.gutterSm,
-    width: '100%',
-  },
-  primaryButtonPressed: {
-    opacity: 0.88,
-  },
-  primaryButtonText: {
-    ...typography.titleMd,
-    color: colors.onPrimary,
-  },
-  footerTelemetry: {
-    ...typography.monoSm,
-    color: colors.onSurfaceVariant,
-    textAlign: 'center',
-    letterSpacing: 0.8,
-  },
-});

@@ -1,6 +1,7 @@
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { useResponsive } from '@/shared';
-import { colors, radius, spacing } from '@/theme';
+import { colors } from '@/theme';
+import { styles } from './StepIndicator.styles';
 
 interface StepIndicatorProps {
   totalSteps: number;
@@ -44,14 +45,3 @@ export function StepIndicator({ totalSteps, currentStep }: StepIndicatorProps) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.gutterSm - 2,
-  },
-  pill: {
-    borderRadius: radius.full,
-  },
-});

@@ -158,6 +158,7 @@ rounded:
   md: 12px
   lg: 16px
   xl: 24px
+  xxl: 30px
   full: 9999px
 ```
 
