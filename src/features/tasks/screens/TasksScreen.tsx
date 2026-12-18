@@ -20,12 +20,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  REMINDER_OFFSET_DAY_BEFORE,
   REMINDER_OFFSET_DUE_TIME,
   TASK_DUE_PRESETS,
   TaskDuePreset,
   formatTaskDueLabel,
   getTaskReminderSummary,
+  resolveAdaptiveReminderOffsets,
   resolveDuePresetIso,
 } from '@/domain/types/task';
 import { useResponsive } from '@/shared';
@@ -56,8 +56,8 @@ export function TasksScreen() {
   const [draftTitle, setDraftTitle] = useState('');
   const [draftNotes, setDraftNotes] = useState('');
   const [draftDue, setDraftDue] = useState<TaskDuePreset>(TASK_DUE_PRESETS[3]);
-  const [draftDayBefore, setDraftDayBefore] = useState(true);
-  const [draftDueTime, setDraftDueTime] = useState(true);
+  const [draftSmartReminders, setDraftSmartReminders] = useState(true);
+  const [draftDueTime, setDraftDueTime] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const horizontalPadding = isTablet ? normalize(48) : spacing.pageMargin;
@@ -89,8 +89,8 @@ export function TasksScreen() {
     setDraftTitle('');
     setDraftNotes('');
     setDraftDue(TASK_DUE_PRESETS[3]);
-    setDraftDayBefore(true);
-    setDraftDueTime(true);
+    setDraftSmartReminders(true);
+    setDraftDueTime(false);
     setFormError(null);
     setIsComposerOpen(true);
   };
@@ -102,14 +102,18 @@ export function TasksScreen() {
       return;
     }
 
-    const dueAt = resolveDuePresetIso(draftDue);
-    const reminderOffsets: number[] = [];
+    const now = new Date();
+    const dueAt = resolveDuePresetIso(draftDue, now);
+    let reminderOffsets: number[] = [];
     if (dueAt) {
-      if (draftDayBefore) {
-        reminderOffsets.push(REMINDER_OFFSET_DAY_BEFORE);
-      }
-      if (draftDueTime) {
-        reminderOffsets.push(REMINDER_OFFSET_DUE_TIME);
+      if (draftSmartReminders) {
+        reminderOffsets = resolveAdaptiveReminderOffsets(
+          dueAt,
+          now,
+          draftDueTime,
+        );
+      } else if (draftDueTime) {
+        reminderOffsets = [REMINDER_OFFSET_DUE_TIME];
       }
     }
 
@@ -434,14 +438,14 @@ export function TasksScreen() {
               <View style={styles.togglesCard}>
                 <View style={styles.toggleRow}>
                   <View style={styles.toggleCopy}>
-                    <Text style={styles.toggleTitle}>Day-before reminder</Text>
+                    <Text style={styles.toggleTitle}>Smart reminders</Text>
                     <Text style={styles.toggleSub}>
-                      Notify 24 hours before due time
+                      24 hr &amp; 1 hr before if ≥ 24h away; 2 hr &amp; 10 min before if &lt; 24h
                     </Text>
                   </View>
                   <Switch
-                    value={draftDayBefore}
-                    onValueChange={setDraftDayBefore}
+                    value={draftSmartReminders}
+                    onValueChange={setDraftSmartReminders}
                     trackColor={{
                       false: colors.outlineVariant,
                       true: colors.secondary,
@@ -454,9 +458,9 @@ export function TasksScreen() {
 
                 <View style={styles.toggleRow}>
                   <View style={styles.toggleCopy}>
-                    <Text style={styles.toggleTitle}>Due-time reminder</Text>
+                    <Text style={styles.toggleTitle}>Exact deadline alert</Text>
                     <Text style={styles.toggleSub}>
-                      Notify right at the scheduled time
+                      Also notify right at the scheduled time
                     </Text>
                   </View>
                   <Switch

@@ -109,7 +109,11 @@ jest.mock('@notifee/react-native', () => {
         authorizationStatus: 1,
         android: { alarm: 1 },
       }),
-      createChannel: jest.fn().mockResolvedValue('tarsy-reminders'),
+      createChannel: jest.fn().mockResolvedValue('tarsy-reminders-custom-v2'),
+      deleteChannel: jest.fn().mockResolvedValue(undefined),
+      displayNotification: jest.fn(async notification => {
+        return notification?.id || 'notif-display-1';
+      }),
       createTriggerNotification: jest.fn(async notification => {
         const id = notification?.id || `notif-${triggerIds.size + 1}`;
         triggerIds.add(id);

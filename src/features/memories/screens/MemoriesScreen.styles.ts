@@ -194,6 +194,7 @@ export const styles = StyleSheet.create({
     borderWidth: borders.hairlineWidth,
     borderColor: colors.outline,
     padding: normalize(spacing.gutterLg),
+    maxHeight: '82%',
   },
   modalHeader: {
     flexDirection: 'row',
@@ -211,10 +212,13 @@ export const styles = StyleSheet.create({
     marginTop: normalizeVertical(4),
     marginBottom: normalizeVertical(spacing.gutterMd),
   },
+  modalBodyScroll: {
+    maxHeight: normalizeVertical(300),
+    marginBottom: normalizeVertical(spacing.gutterMd),
+  },
   modalBody: {
     ...responsiveText(typography.bodyLg),
     color: colors.onBackground,
-    marginBottom: normalizeVertical(spacing.gutterMd),
   },
   fieldLabel: {
     ...responsiveText(typography.labelLg),

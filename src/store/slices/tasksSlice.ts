@@ -4,10 +4,12 @@ import {
   TaskRecord,
   TaskStatus,
   UpdateTaskPatch,
+  formatTaskDueLabel,
 } from '@/domain/types/task';
 import { taskRepository } from '@/repositories/mmkv/mmkvTaskRepository';
 import {
   cancelTaskReminders,
+  displayAddedNotification,
   reconcilePendingTaskReminders,
   scheduleTaskReminders,
 } from '@/services/notifications/reminderScheduler';
@@ -35,22 +37,51 @@ function deduplicateTasks(tasks: TaskRecord[]): TaskRecord[] {
   });
 }
 
+function buildAddedTaskBody(task: TaskRecord): string {
+  const dueLabel = formatTaskDueLabel(task.dueAt);
+  if (dueLabel && task.notes) {
+    return `Due ${dueLabel} · ${task.notes}`;
+  }
+  if (dueLabel) {
+    return `Due ${dueLabel}`;
+  }
+  return task.notes ?? 'Saved to your TARSY tasks.';
+}
+
 export const createTaskWithReminders = createAsyncThunk(
   'tasks/createWithReminders',
   async (input: CreateTaskInput): Promise<TaskRecord> => {
     const created = taskRepository.create(input);
     if (!created.dueAt || created.reminderOffsets.length === 0) {
+      await displayAddedNotification({
+        kind: 'task',
+        title: created.title,
+        body: buildAddedTaskBody(created),
+        itemId: created.id,
+      });
       return created;
     }
 
     inFlightTaskIds.add(created.id);
     try {
       const scheduleResult = await scheduleTaskReminders(created);
-      const updated = taskRepository.update(created.id, {
-        notificationIds: scheduleResult.notificationIds,
-        lastScheduleError: scheduleResult.error,
-      });
-      return updated ?? created;
+      const updated =
+        taskRepository.update(created.id, {
+          notificationIds: scheduleResult.notificationIds,
+          lastScheduleError: scheduleResult.error,
+        }) ?? created;
+
+      if (!scheduleResult.error) {
+        await displayAddedNotification({
+          kind: 'task',
+          title: updated.title,
+          body: buildAddedTaskBody(updated),
+          itemId: updated.id,
+          skipPermissionCheck: true,
+        });
+      }
+
+      return updated;
     } finally {
       inFlightTaskIds.delete(created.id);
     }

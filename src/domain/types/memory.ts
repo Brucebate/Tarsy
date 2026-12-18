@@ -175,3 +175,108 @@ export function searchMemoryRecords(
     );
   });
 }
+
+const SEARCH_STOP_WORDS = new Set([
+  'a',
+  'an',
+  'and',
+  'are',
+  'as',
+  'at',
+  'be',
+  'by',
+  'did',
+  'do',
+  'for',
+  'from',
+  'how',
+  'i',
+  'in',
+  'is',
+  'it',
+  'me',
+  'my',
+  'of',
+  'on',
+  'or',
+  'save',
+  'saved',
+  'that',
+  'the',
+  'this',
+  'to',
+  'was',
+  'what',
+  'when',
+  'where',
+  'which',
+  'why',
+  'with',
+  'about',
+]);
+
+/**
+ * Ranks saved memories by token and phrase relevance for AI recall retrieval.
+ */
+export function rankMatchingMemories(
+  memories: MemoryRecord[],
+  query: string,
+  typeFilter: 'all' | MemoryType = 'all',
+  limit = 5,
+): MemoryRecord[] {
+  const normalizedQuery = query.trim().toLowerCase();
+  if (!normalizedQuery) {
+    return [];
+  }
+
+  const tokens = normalizedQuery
+    .split(/[^a-z0-9]+/)
+    .filter(token => token.length >= 2 && !SEARCH_STOP_WORDS.has(token));
+  const effectiveTokens =
+    tokens.length > 0 ? tokens : [normalizedQuery].filter(Boolean);
+
+  const scored: Array<{ item: MemoryRecord; score: number }> = [];
+
+  for (const item of memories) {
+    if (typeFilter !== 'all' && item.type !== typeFilter) {
+      continue;
+    }
+
+    const titleLower = item.title.toLowerCase();
+    const contentLower = item.content.toLowerCase();
+    const tagsLower = item.tags.map(t => t.toLowerCase());
+    let score = 0;
+
+    if (titleLower.includes(normalizedQuery)) {
+      score += 6;
+    }
+    if (contentLower.includes(normalizedQuery)) {
+      score += 4;
+    }
+
+    for (const token of effectiveTokens) {
+      if (titleLower.includes(token)) {
+        score += 3;
+      }
+      if (tagsLower.some(tag => tag.includes(token))) {
+        score += 3;
+      }
+      if (contentLower.includes(token)) {
+        score += 1;
+      }
+    }
+
+    if (score > 0) {
+      scored.push({ item, score });
+    }
+  }
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) {
+      return b.score - a.score;
+    }
+    return new Date(b.item.updatedAt).getTime() - new Date(a.item.updatedAt).getTime();
+  });
+
+  return scored.slice(0, limit).map(entry => entry.item);
+}

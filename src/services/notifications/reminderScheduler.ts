@@ -9,11 +9,19 @@ import notifee, {
 import { Platform } from 'react-native';
 import {
   REMINDER_OFFSET_DAY_BEFORE,
+  REMINDER_OFFSET_ONE_HOUR_BEFORE,
+  REMINDER_OFFSET_TEN_MINUTES_BEFORE,
+  REMINDER_OFFSET_TWO_HOURS_BEFORE,
   TaskRecord,
   computeReminderTriggers,
 } from '@/domain/types/task';
 
-export const REMINDER_CHANNEL_ID = 'tarsy-reminders';
+const LEGACY_CHANNEL_IDS = [
+  'tarsy-reminders',
+  'tarsy-reminders-custom-v1',
+] as const;
+export const REMINDER_CHANNEL_ID = 'tarsy-reminders-custom-v2';
+export const REMINDER_SOUND_NAME = 'tarsy_notification';
 
 export interface ScheduleRemindersResult {
   notificationIds: string[];
@@ -37,11 +45,16 @@ async function ensureChannelCreated(): Promise<void> {
   if (Platform.OS !== 'android') {
     return;
   }
+  // Remove legacy channels so Android registers a fresh channel with our bundled custom sound.
+  await Promise.all(
+    LEGACY_CHANNEL_IDS.map(id => notifee.deleteChannel(id).catch(() => {})),
+  );
   await notifee.createChannel({
     id: REMINDER_CHANNEL_ID,
     name: 'TARSY Reminders',
     description: 'Scheduled task and due-time reminders from TARSY.',
     importance: AndroidImportance.HIGH,
+    sound: REMINDER_SOUND_NAME,
   });
 }
 
@@ -91,6 +104,46 @@ export async function cancelTaskReminders(
   );
 }
 
+function formatReminderNotificationCopy(
+  task: TaskRecord,
+  offsetMinutes: number,
+): { title: string; body: string } {
+  if (offsetMinutes >= REMINDER_OFFSET_DAY_BEFORE) {
+    return {
+      title: `24h Reminder: ${task.title}`,
+      body: task.notes ?? 'Due in 24 hours.',
+    };
+  }
+  if (offsetMinutes === REMINDER_OFFSET_TWO_HOURS_BEFORE) {
+    return {
+      title: `2h Reminder: ${task.title}`,
+      body: task.notes ?? 'Due in 2 hours.',
+    };
+  }
+  if (offsetMinutes === REMINDER_OFFSET_ONE_HOUR_BEFORE) {
+    return {
+      title: `1h Reminder: ${task.title}`,
+      body: task.notes ?? 'Due in 1 hour.',
+    };
+  }
+  if (offsetMinutes === REMINDER_OFFSET_TEN_MINUTES_BEFORE) {
+    return {
+      title: `10m Reminder: ${task.title}`,
+      body: task.notes ?? 'Due in 10 minutes.',
+    };
+  }
+  if (offsetMinutes > 0) {
+    return {
+      title: `Upcoming: ${task.title}`,
+      body: task.notes ?? `Due in ${offsetMinutes} minutes.`,
+    };
+  }
+  return {
+    title: task.title,
+    body: task.notes ?? 'Scheduled TARSY reminder is due now.',
+  };
+}
+
 async function scheduleWithChannel(
   task: TaskRecord,
   exactAlarmEnabled: boolean,
@@ -109,7 +162,7 @@ async function scheduleWithChannel(
         task.id,
         item.offsetMinutes,
       );
-      const isDayBefore = item.offsetMinutes >= REMINDER_OFFSET_DAY_BEFORE;
+      const copy = formatReminderNotificationCopy(task, item.offsetMinutes);
 
       const trigger: TimestampTrigger = {
         type: TriggerType.TIMESTAMP,
@@ -126,18 +179,15 @@ async function scheduleWithChannel(
       const scheduledId = await notifee.createTriggerNotification(
         {
           id: notificationId,
-          title: isDayBefore ? `Tomorrow: ${task.title}` : task.title,
-          body:
-            task.notes ??
-            (isDayBefore
-              ? 'Reminder 24 hours before your scheduled due time.'
-              : 'Scheduled TARSY reminder is due now.'),
+          title: copy.title,
+          body: copy.body,
           data: {
             taskId: task.id,
             offsetMinutes: String(item.offsetMinutes),
           },
           android: {
             channelId: REMINDER_CHANNEL_ID,
+            sound: REMINDER_SOUND_NAME,
             pressAction: {
               id: 'default',
             },
@@ -157,6 +207,55 @@ async function scheduleWithChannel(
         ? error.message
         : 'Unable to schedule local reminder notification.';
     return { notificationIds: [], error: message };
+  }
+}
+
+/**
+ * Displays an immediate local notification confirming a newly added task or memory.
+ */
+export async function displayAddedNotification(params: {
+  kind: 'task' | 'memory';
+  title: string;
+  body?: string | null;
+  itemId?: string;
+  skipPermissionCheck?: boolean;
+}): Promise<void> {
+  try {
+    if (!params.skipPermissionCheck) {
+      const permission = await ensureNotificationPermission();
+      if (!permission.granted) {
+        return;
+      }
+    }
+
+    await ensureChannelCreated();
+    const label =
+      params.kind === 'task'
+        ? `New Task Added: ${params.title}`
+        : `New Memory Added: ${params.title}`;
+    const fallbackBody =
+      params.kind === 'task'
+        ? 'Saved to your TARSY tasks.'
+        : 'Saved to your TARSY memories.';
+
+    await notifee.displayNotification({
+      id: `${params.kind}-added-${params.itemId ?? Date.now()}`,
+      title: label,
+      body: params.body?.trim() || fallbackBody,
+      data: {
+        kind: params.kind,
+        ...(params.itemId ? { itemId: params.itemId } : {}),
+      },
+      android: {
+        channelId: REMINDER_CHANNEL_ID,
+        sound: REMINDER_SOUND_NAME,
+        pressAction: {
+          id: 'default',
+        },
+      },
+    });
+  } catch {
+    // Notification confirmation must never block saving local tasks or memories.
   }
 }
 

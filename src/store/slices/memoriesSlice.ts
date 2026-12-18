@@ -1,10 +1,12 @@
-import { PayloadAction, createSlice } from '@reduxjs/toolkit';
+import { PayloadAction, createAsyncThunk, createSlice } from '@reduxjs/toolkit';
 import {
   CreateMemoryInput,
+  MEMORY_TYPE_LABELS,
   MemoryRecord,
   UpdateMemoryPatch,
 } from '@/domain/types/memory';
 import { memoryRepository } from '@/repositories/mmkv/mmkvMemoryRepository';
+import { displayAddedNotification } from '@/services/notifications/reminderScheduler';
 
 export interface MemoriesState {
   items: MemoryRecord[];
@@ -15,6 +17,28 @@ const initialState: MemoriesState = {
   items: [],
   hydrated: false,
 };
+
+function buildAddedMemoryBody(memory: MemoryRecord): string {
+  const typeLabel = MEMORY_TYPE_LABELS[memory.type];
+  const singleLine = memory.content.replace(/\s+/g, ' ').trim();
+  const preview =
+    singleLine.length > 100 ? `${singleLine.slice(0, 97)}...` : singleLine;
+  return preview ? `${typeLabel} · ${preview}` : `Saved to ${typeLabel} memories.`;
+}
+
+export const createMemoryWithNotification = createAsyncThunk(
+  'memories/createWithNotification',
+  async (input: CreateMemoryInput): Promise<MemoryRecord> => {
+    const created = memoryRepository.create(input);
+    await displayAddedNotification({
+      kind: 'memory',
+      title: created.title,
+      body: buildAddedMemoryBody(created),
+      itemId: created.id,
+    });
+    return created;
+  },
+);
 
 const memoriesSlice = createSlice({
   name: 'memories',
@@ -54,6 +78,14 @@ const memoriesSlice = createSlice({
       memoryRepository.clearAll();
       state.items = [];
     },
+  },
+  extraReducers: builder => {
+    builder.addCase(createMemoryWithNotification.fulfilled, (state, action) => {
+      const exists = state.items.some(item => item.id === action.payload.id);
+      if (!exists) {
+        state.items.unshift(action.payload);
+      }
+    });
   },
 });
 

@@ -1,9 +1,15 @@
+import { Platform } from 'react-native';
 import notifee, { AuthorizationStatus } from '@notifee/react-native';
 import {
   REMINDER_OFFSET_DAY_BEFORE,
   REMINDER_OFFSET_DUE_TIME,
+  REMINDER_OFFSET_ONE_HOUR_BEFORE,
+  REMINDER_OFFSET_TEN_MINUTES_BEFORE,
+  REMINDER_OFFSET_TWO_HOURS_BEFORE,
   computeReminderTriggers,
   formatTaskDueLabel,
+  getTaskReminderSummary,
+  resolveAdaptiveReminderOffsets,
   resolveDuePresetIso,
 } from '@/domain/types/task';
 import { memoryRepository } from '@/repositories/mmkv/mmkvMemoryRepository';
@@ -12,6 +18,7 @@ import { getStorage } from '@/repositories/mmkv/storage';
 import { store } from '@/store';
 import {
   addMemory,
+  createMemoryWithNotification,
   hydrateMemories,
   removeMemory,
 } from '@/store/slices/memoriesSlice';
@@ -86,6 +93,110 @@ test('date helpers compute future reminder triggers and labels accurately', () =
   expect(shortTriggers).toHaveLength(1);
   expect(shortTriggers[0].offsetMinutes).toBe(REMINDER_OFFSET_DUE_TIME);
   expect(formatTaskDueLabel(dueTomorrow, now)).toContain('Tomorrow,');
+
+  // Adaptive reminder tiers: >= 24h -> 24h + 1h before; < 24h -> 2h + 10m before; <= 10m -> due time.
+  const in30Hours = new Date(now.getTime() + 30 * 60 * 60 * 1000).toISOString();
+  const in6Hours = new Date(now.getTime() + 6 * 60 * 60 * 1000).toISOString();
+  const in5Minutes = new Date(now.getTime() + 5 * 60 * 1000).toISOString();
+
+  expect(resolveAdaptiveReminderOffsets(in30Hours, now)).toEqual([
+    REMINDER_OFFSET_DAY_BEFORE,
+    REMINDER_OFFSET_ONE_HOUR_BEFORE,
+  ]);
+  expect(resolveAdaptiveReminderOffsets(in6Hours, now)).toEqual([
+    REMINDER_OFFSET_TWO_HOURS_BEFORE,
+    REMINDER_OFFSET_TEN_MINUTES_BEFORE,
+  ]);
+  expect(resolveAdaptiveReminderOffsets(in5Minutes, now)).toEqual([
+    REMINDER_OFFSET_DUE_TIME,
+  ]);
+  expect(resolveAdaptiveReminderOffsets(null, now)).toEqual([]);
+
+  const baseTask = {
+    id: 'task-summary',
+    title: 'Sample',
+    notes: null,
+    status: 'pending' as const,
+    notificationIds: [],
+    lastScheduleError: null,
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+    schemaVersion: 1,
+  };
+  expect(
+    getTaskReminderSummary(
+      {
+        ...baseTask,
+        dueAt: in30Hours,
+        reminderOffsets: [
+          REMINDER_OFFSET_DAY_BEFORE,
+          REMINDER_OFFSET_ONE_HOUR_BEFORE,
+        ],
+      },
+      now,
+    ),
+  ).toBe('24H · 1H BEFORE');
+  expect(
+    getTaskReminderSummary(
+      {
+        ...baseTask,
+        dueAt: inOneHour,
+        reminderOffsets: [
+          REMINDER_OFFSET_TWO_HOURS_BEFORE,
+          REMINDER_OFFSET_TEN_MINUTES_BEFORE,
+        ],
+      },
+      now,
+    ),
+  ).toBe('10M BEFORE');
+});
+
+test('creating memory or task displays confirmation notification with title', async () => {
+  const originalOs = Platform.OS;
+  Platform.OS = 'android';
+  try {
+    await store.dispatch(
+      createMemoryWithNotification({
+        title: 'Docker Compose Port Rule',
+        content: 'Expose internal API on 3000 behind Nginx.',
+        type: 'technical_note',
+        tags: ['docker', 'nginx'],
+      }),
+    );
+
+    expect(notifee.createChannel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'tarsy-reminders-custom-v2',
+        sound: 'tarsy_notification',
+      }),
+    );
+    expect(notifee.displayNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'New Memory Added: Docker Compose Port Rule',
+        android: expect.objectContaining({
+          channelId: 'tarsy-reminders-custom-v2',
+          sound: 'tarsy_notification',
+        }),
+      }),
+    );
+
+    await store.dispatch(
+      createTaskWithReminders({
+        title: 'Review API logs',
+        notes: 'Check error budget',
+        dueAt: null,
+        reminderOffsets: [],
+      }),
+    );
+
+    expect(notifee.displayNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'New Task Added: Review API logs',
+      }),
+    );
+  } finally {
+    Platform.OS = originalOs;
+  }
 });
 
 test('task lifecycle schedules, cancels on completion, retries on error, and deletes Notifee triggers', async () => {

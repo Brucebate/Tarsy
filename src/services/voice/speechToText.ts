@@ -107,6 +107,66 @@ export async function cancelSpeechRecognition(): Promise<void> {
   await nativeSpeech.cancelListening();
 }
 
+const UNAMBIGUOUS_BRAND_ALIASES =
+  /\b(?:tarsi|tarcy|tarzi|tarsee|tarsie|tarsii)\b/gi;
+
+const ITARSI_TRAVEL_BEFORE = /\b(?:to|from|in|at|via|near)\s+$/i;
+const ITARSI_TRAVEL_AFTER =
+  /^\s+(?:junction|jn|station|railway|train|city|express|bus|route)\b/i;
+
+const CONTEXTUAL_BRAND_GREETING_BEFORE =
+  /(?:^|[,.;!?]\s*)(?:hi+|hello+|hey+|hlo+|ok(?:ay)?|ask|namaste|dear|yo|good\s+(?:morning|afternoon|evening))[\s,]+$/i;
+const CONTEXTUAL_BRAND_VERB_AFTER =
+  /^\s*(?:,|\b(?:remember|remind|save|add|create|show|list|search|find|recall|what|can|could|how|help|please)\b)/i;
+
+/**
+ * Normalizes common Android SpeechRecognizer phonetic mishearings of "TARSY"
+ * (such as "Itarsi", "Tarsi", or greeting-context "Parsi") without altering
+ * unrelated factual phrases like "Itarsi junction" or "Parsi New Year".
+ */
+export function normalizeVoiceBrandTerms(transcript: string): string {
+  if (!transcript) {
+    return transcript;
+  }
+
+  let normalized = transcript.replace(UNAMBIGUOUS_BRAND_ALIASES, 'TARSY');
+
+  normalized = normalized.replace(/\bitarsi\b/gi, (match, offset, full) => {
+    const before = full.slice(0, offset);
+    const after = full.slice(offset + match.length);
+    if (
+      ITARSI_TRAVEL_BEFORE.test(before) ||
+      ITARSI_TRAVEL_AFTER.test(after)
+    ) {
+      return match;
+    }
+    return 'TARSY';
+  });
+
+  normalized = normalized.replace(
+    /\b(?:parsi|darcy)\b/gi,
+    (match, offset, full) => {
+      const before = full.slice(0, offset);
+      const after = full.slice(offset + match.length);
+      const isWholeUtterance =
+        before.trim().length === 0 && /^[.!?,\s]*$/.test(after);
+      const isStartWithCommand =
+        before.trim().length === 0 && CONTEXTUAL_BRAND_VERB_AFTER.test(after);
+
+      if (
+        isWholeUtterance ||
+        isStartWithCommand ||
+        CONTEXTUAL_BRAND_GREETING_BEFORE.test(before)
+      ) {
+        return 'TARSY';
+      }
+      return match;
+    },
+  );
+
+  return normalized;
+}
+
 /**
  * Subscribes to native speech recognition events and returns a cleanup function.
  */
@@ -123,14 +183,14 @@ export function subscribeToSpeechEvents(listeners: SpeechListeners): () => void 
       'TarsySpeechPartialResult',
       (payload?: { text?: string }) => {
         if (payload?.text) {
-          listeners.onPartialResult?.(payload.text);
+          listeners.onPartialResult?.(normalizeVoiceBrandTerms(payload.text));
         }
       },
     ),
     speechEmitter.addListener(
       'TarsySpeechResult',
       (payload?: { text?: string }) => {
-        listeners.onResult?.(payload?.text ?? '');
+        listeners.onResult?.(normalizeVoiceBrandTerms(payload?.text ?? ''));
       },
     ),
     speechEmitter.addListener(

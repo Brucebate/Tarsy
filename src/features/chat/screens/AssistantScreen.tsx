@@ -2,7 +2,7 @@ import {
   BottomTabNavigationProp,
 } from '@react-navigation/bottom-tabs';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
-import { ArrowUp, Mic, Plus, Square } from 'lucide-react-native';
+import { ArrowUp, Mic, Plus, RotateCcw, Square } from 'lucide-react-native';
 import { ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { MainTabParamList } from '@/app/navigation/MainNavigator';
 import { sanitizeUserName } from '@/domain/types/user';
+import { processAssistantPrompt } from '@/services/ai/toolDispatcher';
 import {
   cancelSpeechRecognition,
   isSpeechAvailable,
@@ -29,7 +30,8 @@ import {
   subscribeToSpeechEvents,
 } from '@/services/voice/speechToText';
 import { useResponsive } from '@/shared';
-import { useAppSelector } from '@/store/hooks';
+import { store } from '@/store';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { AiCoreState, colors, spacing } from '@/theme';
 import { styles } from './AssistantScreen.styles';
 
@@ -40,6 +42,12 @@ interface ConversationTurn {
   id: string;
   userContent: string;
   assistantContent: string;
+  usedVoice?: boolean;
+  isThinking?: boolean;
+  badge?: string;
+  referencedTitles?: string[];
+  isRefusal?: boolean;
+  isError?: boolean;
 }
 
 const STARTER_PROMPTS = [
@@ -72,6 +80,7 @@ function mergeVoiceTranscript(baseText: string, spokenText: string): string {
  * Full Chat & native Speech-to-Text UI with floating composer, bottom fade, and arrow loader.
  */
 export function AssistantScreen() {
+  const dispatch = useAppDispatch();
   const navigation = useNavigation<AssistantNavProp>();
   const route = useRoute<AssistantRouteProp>();
   const userName = useAppSelector(state => state.user.userName);
@@ -89,6 +98,8 @@ export function AssistantScreen() {
   );
   const contentHeightRef = useRef(0);
   const isKeyboardOpenRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const usedVoiceRef = useRef(false);
   const turnCounterRef = useRef(0);
   const draftRef = useRef('');
   const draftBeforeVoiceRef = useRef('');
@@ -113,6 +124,7 @@ export function AssistantScreen() {
   draftRef.current = draft;
   const [coreState, setCoreState] = useState<AiCoreState>('IDLE');
   const [isFinalizingSpeech, setIsFinalizingSpeech] = useState(false);
+  const [isResponding, setIsResponding] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [showQuickActions, setShowQuickActions] = useState(false);
 
@@ -123,6 +135,13 @@ export function AssistantScreen() {
   const isListening = coreState === 'LISTENING';
   const isTranscribing = isListening || isFinalizingSpeech;
   const showExpandedCard = hasDraftText || isFinalizingSpeech;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const clearFinalizeTimeout = useCallback(() => {
     if (finalizeTimeoutRef.current) {
@@ -180,10 +199,14 @@ export function AssistantScreen() {
         setCoreState('LISTENING');
       },
       onPartialResult: text => {
+        if (text.trim().length > 0) {
+          usedVoiceRef.current = true;
+        }
         setDraft(mergeVoiceTranscript(draftBeforeVoiceRef.current, text));
       },
       onResult: text => {
         if (text.trim().length > 0) {
+          usedVoiceRef.current = true;
           setDraft(mergeVoiceTranscript(draftBeforeVoiceRef.current, text));
         }
         clearFinalizeTimeout();
@@ -304,31 +327,132 @@ export function AssistantScreen() {
     };
   }, [isListening, waveValues]);
 
-  const sendPrompt = (rawText: string) => {
+  const executeTurnPrompt = async (params: {
+    turnId: string;
+    userText: string;
+    usedVoice: boolean;
+    priorTurns: ConversationTurn[];
+  }) => {
+    setCoreState('THINKING');
+    setIsResponding(true);
+
+    try {
+      const recentHistory = params.priorTurns
+        .filter(turn => !turn.isThinking && !turn.isError)
+        .slice(-3)
+        .flatMap(turn => [
+          { role: 'user' as const, content: turn.userContent },
+          { role: 'assistant' as const, content: turn.assistantContent },
+        ]);
+
+      const outcome = await processAssistantPrompt({
+        userText: params.userText,
+        userName: displayName,
+        usedVoice: params.usedVoice,
+        history: recentHistory,
+        dispatch,
+        getState: () => store.getState(),
+      });
+
+      if (!isMountedRef.current) {
+        return;
+      }
+
+      setTurns(prev =>
+        prev.map(turn =>
+          turn.id === params.turnId
+            ? {
+                ...turn,
+                assistantContent: outcome.replyText,
+                badge: outcome.badge,
+                referencedTitles: outcome.referencedTitles,
+                isRefusal: outcome.isRefusal,
+                isError: outcome.isError,
+                isThinking: false,
+              }
+            : turn,
+        ),
+      );
+    } finally {
+      if (isMountedRef.current) {
+        setIsResponding(false);
+        setCoreState('IDLE');
+      }
+    }
+  };
+
+  const sendPrompt = async (rawText: string, fromStarter = false) => {
     const cleaned = sanitizeUserName(rawText);
-    if (!cleaned || isTranscribing) {
+    if (!cleaned || isTranscribing || isResponding) {
       return;
     }
 
+    const usedVoice = fromStarter ? false : usedVoiceRef.current;
+    const turnId = `turn-${Date.now()}-${turnCounterRef.current++}`;
     const newTurn: ConversationTurn = {
-      id: `turn-${Date.now()}-${turnCounterRef.current++}`,
+      id: turnId,
       userContent: cleaned,
-      assistantContent: `Got it, ${displayName}. "${cleaned}" is noted — once Gemini and local storage are connected, I'll handle it right here.`,
+      assistantContent: 'Thinking...',
+      usedVoice,
+      isThinking: true,
     };
 
     const wasKeyboardOpen = isKeyboardOpenRef.current;
     inputRef.current?.blur();
     Keyboard.dismiss();
-    pendingScrollTurnIdRef.current = newTurn.id;
+    pendingScrollTurnIdRef.current = turnId;
     reassertScrollRef.current = wasKeyboardOpen
-      ? { turnId: newTurn.id, offset: 0 }
+      ? { turnId, offset: 0 }
       : null;
+    const priorTurns = turns;
     setTurns(prev => [...prev, newTurn]);
     setDraft('');
     draftBeforeVoiceRef.current = '';
+    usedVoiceRef.current = false;
     setShowQuickActions(false);
     setVoiceNotice(null);
-    setCoreState('IDLE');
+
+    await executeTurnPrompt({
+      turnId,
+      userText: cleaned,
+      usedVoice,
+      priorTurns,
+    });
+  };
+
+  const handleRetryTurn = async (turnId: string) => {
+    if (isTranscribing || isResponding) {
+      return;
+    }
+    const targetIndex = turns.findIndex(turn => turn.id === turnId);
+    if (targetIndex === -1) {
+      return;
+    }
+    const targetTurn = turns[targetIndex];
+    const priorTurns = turns.slice(0, targetIndex);
+
+    setTurns(prev =>
+      prev.map(turn =>
+        turn.id === turnId
+          ? {
+              ...turn,
+              assistantContent: 'Thinking...',
+              badge: undefined,
+              referencedTitles: undefined,
+              isRefusal: false,
+              isError: false,
+              isThinking: true,
+            }
+          : turn,
+      ),
+    );
+
+    await executeTurnPrompt({
+      turnId,
+      userText: targetTurn.userContent,
+      usedVoice: Boolean(targetTurn.usedVoice),
+      priorTurns,
+    });
   };
 
   const handleStopListening = async () => {
@@ -537,6 +661,7 @@ export function AssistantScreen() {
 
           <Pressable
             onPress={() => sendPrompt(draft)}
+            disabled={isResponding}
             accessibilityRole="button"
             accessibilityLabel="Send message"
             style={({ pressed }) => [
@@ -548,11 +673,15 @@ export function AssistantScreen() {
               pressed && styles.pressedOpacity,
             ]}
           >
-            <ArrowUp
-              size={normalize(18)}
-              color={colors.onSecondaryContainer}
-              strokeWidth={2.1}
-            />
+            {isResponding ? (
+              <ActivityIndicator size="small" color={colors.secondary} />
+            ) : (
+              <ArrowUp
+                size={normalize(18)}
+                color={colors.onSecondaryContainer}
+                strokeWidth={2.1}
+              />
+            )}
           </Pressable>
         </View>
       );
@@ -676,7 +805,7 @@ export function AssistantScreen() {
                 {STARTER_PROMPTS.map(prompt => (
                   <Pressable
                     key={prompt}
-                    onPress={() => sendPrompt(prompt)}
+                    onPress={() => sendPrompt(prompt, true)}
                     style={({ pressed }) => [
                       styles.starterChip,
                       pressed && styles.pressedOpacity,
@@ -723,9 +852,72 @@ export function AssistantScreen() {
                       style={[styles.messageRow, styles.messageRowAssistant]}
                     >
                       <View style={styles.assistantPlainBlock}>
-                        <Text style={styles.assistantMessageText}>
-                          {item.assistantContent}
-                        </Text>
+                        {item.isThinking ? (
+                          <View style={styles.thinkingRow}>
+                            <ActivityIndicator
+                              size="small"
+                              color={colors.secondary}
+                            />
+                            <Text style={styles.thinkingText}>Thinking...</Text>
+                          </View>
+                        ) : (
+                          <>
+                            {item.badge ? (
+                              <View
+                                style={[
+                                  styles.assistantBadge,
+                                  item.isRefusal && styles.assistantBadgeGuard,
+                                  item.isError && styles.assistantBadgeError,
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.assistantBadgeText,
+                                    item.isRefusal &&
+                                      styles.assistantBadgeTextGuard,
+                                    item.isError &&
+                                      styles.assistantBadgeTextError,
+                                  ]}
+                                >
+                                  {item.badge}
+                                </Text>
+                              </View>
+                            ) : null}
+
+                            <Text style={styles.assistantMessageText}>
+                              {item.assistantContent}
+                            </Text>
+
+                            {item.referencedTitles &&
+                            item.referencedTitles.length > 0 ? (
+                              <Text style={styles.sourcesText}>
+                                {`Sources: ${item.referencedTitles.join(' · ')}`}
+                              </Text>
+                            ) : null}
+
+                            {item.isError ? (
+                              <Pressable
+                                onPress={() => handleRetryTurn(item.id)}
+                                disabled={isResponding}
+                                accessibilityRole="button"
+                                accessibilityLabel="Retry message"
+                                style={({ pressed }) => [
+                                  styles.retryTurnButton,
+                                  pressed && styles.pressedOpacity,
+                                ]}
+                              >
+                                <RotateCcw
+                                  size={normalize(13)}
+                                  color={colors.onBackground}
+                                  strokeWidth={2}
+                                />
+                                <Text style={styles.retryTurnButtonText}>
+                                  Retry
+                                </Text>
+                              </Pressable>
+                            ) : null}
+                          </>
+                        )}
                       </View>
                     </View>
                   </View>
@@ -852,7 +1044,12 @@ export function AssistantScreen() {
                     key="ask-tarsy-input"
                     ref={inputRef}
                     value={draft}
-                    onChangeText={setDraft}
+                    onChangeText={nextText => {
+                      if (!nextText.trim()) {
+                        usedVoiceRef.current = false;
+                      }
+                      setDraft(nextText);
+                    }}
                     placeholder="Ask TARSY"
                     placeholderTextColor={colors.onSurfaceVariant}
                     multiline

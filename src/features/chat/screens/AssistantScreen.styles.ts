@@ -99,6 +99,65 @@ export const styles = StyleSheet.create({
   assistantPlainBlock: {
     width: '100%',
     paddingVertical: normalizeVertical(2),
+    gap: normalizeVertical(6),
+  },
+  thinkingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: normalize(spacing.gutterSm),
+    paddingVertical: normalizeVertical(2),
+  },
+  thinkingText: {
+    ...responsiveText(typography.bodyMd),
+    color: colors.onSurfaceVariant,
+  },
+  assistantBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.secondaryContainer,
+    borderRadius: normalize(radius.sm),
+    paddingHorizontal: normalize(8),
+    paddingVertical: normalizeVertical(3),
+  },
+  assistantBadgeGuard: {
+    backgroundColor: colors.surfaceContainerHigh,
+  },
+  assistantBadgeError: {
+    backgroundColor: colors.surfaceContainerHigh,
+    borderWidth: borders.hairlineWidth,
+    borderColor: colors.error,
+  },
+  assistantBadgeText: {
+    ...responsiveText({ ...typography.monoSm, fontSize: 10 }),
+    color: colors.onSecondaryContainer,
+    letterSpacing: 0.6,
+  },
+  assistantBadgeTextGuard: {
+    color: colors.onSurfaceVariant,
+  },
+  assistantBadgeTextError: {
+    color: colors.error,
+  },
+  sourcesText: {
+    ...responsiveText(typography.labelSm),
+    color: colors.onSurfaceVariant,
+    marginTop: normalizeVertical(2),
+  },
+  retryTurnButton: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: normalize(6),
+    backgroundColor: colors.surfaceContainer,
+    borderWidth: borders.hairlineWidth,
+    borderColor: colors.outlineVariant,
+    borderRadius: radius.full,
+    paddingHorizontal: normalize(spacing.gutterSm + 4),
+    paddingVertical: normalizeVertical(5),
+    marginTop: normalizeVertical(4),
+  },
+  retryTurnButtonText: {
+    ...responsiveText(typography.labelSm),
+    color: colors.onBackground,
   },
   userMessageText: {
     ...responsiveText({ ...typography.bodyLg, lineHeight: 22 }),

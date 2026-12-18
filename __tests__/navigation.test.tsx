@@ -4,6 +4,7 @@ import ReactTestRenderer from 'react-test-renderer';
 import App from '../App';
 import { getStorage } from '@/repositories/mmkv/storage';
 import { settingsRepository } from '@/repositories/mmkv/mmkvSettingsRepository';
+import { geminiAiService } from '@/services/ai/geminiClient';
 import { store } from '@/store';
 import { hydrateMemories } from '@/store/slices/memoriesSlice';
 import { hydrateTasks } from '@/store/slices/tasksSlice';
@@ -106,18 +107,27 @@ test('navigates across all 5 tabs and exercises Chat/Voice, Memories, Tasks, and
     root.findByProps({ accessibilityLabel: 'Ask TARSY' }).props.value,
   ).toBe('Remind me tomorrow at 7 PM to revise closures');
 
+  const futureIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const aiSpy = jest
+    .spyOn(geminiAiService, 'classifyAndExtract')
+    .mockResolvedValueOnce({
+      intent: 'create_task_or_reminder',
+      title: 'Revise closures tomorrow',
+      notes: null,
+      dueAtIso: futureIso,
+      dayBeforeReminder: false,
+      dueTimeReminder: true,
+      missingTimeQuestion: null,
+    });
+
   const sendDismissSpy = jest.spyOn(Keyboard, 'dismiss');
   await ReactTestRenderer.act(async () => {
-    root.findByProps({ accessibilityLabel: 'Send message' }).props.onPress();
+    await root.findByProps({ accessibilityLabel: 'Send message' }).props.onPress();
   });
   expect(sendDismissSpy).toHaveBeenCalled();
   sendDismissSpy.mockRestore();
-  expect(
-    root.findByProps({
-      children:
-        'Got it, Aarav. "Remind me tomorrow at 7 PM to revise closures" is noted — once Gemini and local storage are connected, I\'ll handle it right here.',
-    }),
-  ).toBeTruthy();
+  aiSpy.mockRestore();
+  expect(root.findByProps({ children: 'REMINDER SCHEDULED' })).toBeTruthy();
 
   // Memories tab: search filters memory list
   await ReactTestRenderer.act(async () => {

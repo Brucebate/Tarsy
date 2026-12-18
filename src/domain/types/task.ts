@@ -5,7 +5,12 @@ export const taskStatusSchema = z.enum(TASK_STATUSES);
 export type TaskStatus = z.infer<typeof taskStatusSchema>;
 
 export const REMINDER_OFFSET_DAY_BEFORE = 1440;
+export const REMINDER_OFFSET_TWO_HOURS_BEFORE = 120;
+export const REMINDER_OFFSET_ONE_HOUR_BEFORE = 60;
+export const REMINDER_OFFSET_TEN_MINUTES_BEFORE = 10;
 export const REMINDER_OFFSET_DUE_TIME = 0;
+
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 
 export const taskSchema = z.object({
   id: z.string(),
@@ -107,6 +112,44 @@ export function resolveDuePresetIso(
 }
 
 /**
+ * Computes reminder offsets based on how far ahead the deadline is:
+ * - >= 24 hours away: 24 hr and 1 hr before deadline.
+ * - < 24 hours away: 2 hr and 10 min before deadline (falling back to due time if <= 10 min away).
+ */
+export function resolveAdaptiveReminderOffsets(
+  dueAtIso: string | null,
+  now: Date = new Date(),
+  includeDueTime: boolean = false,
+): number[] {
+  if (!dueAtIso) {
+    return [];
+  }
+  const dueMs = new Date(dueAtIso).getTime();
+  const diffMs = dueMs - now.getTime();
+  if (Number.isNaN(dueMs) || diffMs <= 0) {
+    return [];
+  }
+
+  let offsets: number[];
+  if (diffMs >= TWENTY_FOUR_HOURS_MS) {
+    offsets = [REMINDER_OFFSET_DAY_BEFORE, REMINDER_OFFSET_ONE_HOUR_BEFORE];
+  } else if (diffMs > REMINDER_OFFSET_TEN_MINUTES_BEFORE * 60_000) {
+    offsets = [
+      REMINDER_OFFSET_TWO_HOURS_BEFORE,
+      REMINDER_OFFSET_TEN_MINUTES_BEFORE,
+    ];
+  } else {
+    offsets = [REMINDER_OFFSET_DUE_TIME];
+  }
+
+  if (includeDueTime && !offsets.includes(REMINDER_OFFSET_DUE_TIME)) {
+    offsets = [...offsets, REMINDER_OFFSET_DUE_TIME];
+  }
+
+  return offsets;
+}
+
+/**
  * Computes valid future notification timestamps for a task's reminder offsets.
  */
 export function computeReminderTriggers(
@@ -185,28 +228,74 @@ export function formatTaskDueLabel(
   return `${MONTHS_SHORT[date.getMonth()]} ${date.getDate()}, ${timeText}`;
 }
 
+function formatOffsetChip(offsetMinutes: number): string {
+  if (offsetMinutes === REMINDER_OFFSET_DAY_BEFORE) {
+    return '24H';
+  }
+  if (offsetMinutes === REMINDER_OFFSET_TWO_HOURS_BEFORE) {
+    return '2H';
+  }
+  if (offsetMinutes === REMINDER_OFFSET_ONE_HOUR_BEFORE) {
+    return '1H';
+  }
+  if (offsetMinutes === REMINDER_OFFSET_TEN_MINUTES_BEFORE) {
+    return '10M';
+  }
+  if (offsetMinutes === REMINDER_OFFSET_DUE_TIME) {
+    return 'DUE TIME';
+  }
+  if (offsetMinutes >= 60 && offsetMinutes % 60 === 0) {
+    return `${offsetMinutes / 60}H`;
+  }
+  return `${offsetMinutes}M`;
+}
+
 /**
  * Builds the uppercase telemetry summary label for a task's reminder configuration.
  */
-export function getTaskReminderSummary(task: TaskRecord): string {
+export function getTaskReminderSummary(
+  task: TaskRecord,
+  now: Date = new Date(),
+): string {
   if (task.status === 'completed') {
     return 'TRIGGERS CANCELLED';
   }
   if (task.lastScheduleError) {
     return 'SCHEDULE FAILED · TAP RETRY';
   }
-  const hasDayBefore = task.reminderOffsets.includes(REMINDER_OFFSET_DAY_BEFORE);
-  const hasDueTime = task.reminderOffsets.includes(REMINDER_OFFSET_DUE_TIME);
-  if (hasDayBefore && hasDueTime) {
-    return 'DAY BEFORE · DUE TIME';
+  if (task.reminderOffsets.length === 0) {
+    return 'NO REMINDER';
   }
-  if (hasDayBefore) {
-    return 'DAY BEFORE';
+
+  let effectiveOffsets = task.reminderOffsets;
+  if (task.dueAt) {
+    const dueMs = new Date(task.dueAt).getTime();
+    if (!Number.isNaN(dueMs)) {
+      if (dueMs <= now.getTime()) {
+        return 'PAST DUE';
+      }
+      const activeTriggers = computeReminderTriggers(
+        task.dueAt,
+        task.reminderOffsets,
+        now,
+      );
+      if (activeTriggers.length > 0) {
+        effectiveOffsets = activeTriggers.map(trigger => trigger.offsetMinutes);
+      }
+    }
   }
-  if (hasDueTime) {
-    return 'DUE TIME';
+
+  const ordered = [...effectiveOffsets].sort((a, b) => b - a);
+  const preDeadline = ordered.filter(o => o > 0).map(formatOffsetChip);
+  const hasDueTime = ordered.includes(REMINDER_OFFSET_DUE_TIME);
+
+  if (preDeadline.length > 0 && hasDueTime) {
+    return `${preDeadline.join(' · ')} BEFORE · DUE`;
   }
-  return 'NO REMINDER';
+  if (preDeadline.length > 0) {
+    return `${preDeadline.join(' · ')} BEFORE`;
+  }
+  return 'DUE TIME';
 }
 
 export function createInitialSeedTasks(now: Date = new Date()): TaskRecord[] {

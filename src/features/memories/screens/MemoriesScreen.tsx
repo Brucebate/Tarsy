@@ -21,12 +21,16 @@ import {
 } from '@/domain/types/memory';
 import { useResponsive } from '@/shared';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import { addMemory, removeMemory } from '@/store/slices/memoriesSlice';
+import {
+  createMemoryWithNotification,
+  removeMemory,
+} from '@/store/slices/memoriesSlice';
 import { colors, spacing, tabularNumsStyle } from '@/theme';
 import { styles } from './MemoriesScreen.styles';
 
 const FILTER_OPTIONS: readonly { key: 'all' | MemoryType; label: string }[] = [
   { key: 'all', label: 'All' },
+  { key: 'personal_fact', label: 'Personal' },
   { key: 'technical_note', label: 'Technical' },
   { key: 'decision', label: 'Decision' },
   { key: 'learning', label: 'Learning' },
@@ -52,7 +56,7 @@ export function MemoriesScreen() {
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftContent, setDraftContent] = useState('');
-  const [draftType, setDraftType] = useState<MemoryType>('technical_note');
+  const [draftType, setDraftType] = useState<MemoryType>('personal_fact');
   const [draftTags, setDraftTags] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -67,7 +71,7 @@ export function MemoriesScreen() {
   const handleOpenComposer = () => {
     setDraftTitle('');
     setDraftContent('');
-    setDraftType('technical_note');
+    setDraftType('personal_fact');
     setDraftTags('');
     setFormError(null);
     setIsComposerOpen(true);
@@ -83,7 +87,7 @@ export function MemoriesScreen() {
 
     const parsedTags = normalizeMemoryTags(draftTags.split(','));
     dispatch(
-      addMemory({
+      createMemoryWithNotification({
         title,
         content,
         type: draftType,
@@ -289,7 +293,7 @@ export function MemoriesScreen() {
             </View>
 
             <Text style={styles.cardTitle}>{item.title}</Text>
-            <Text style={styles.cardContent} numberOfLines={2}>
+            <Text style={styles.cardContent} numberOfLines={3}>
               {item.content}
             </Text>
 
@@ -343,7 +347,12 @@ export function MemoriesScreen() {
                 <Text style={[styles.modalMeta, tabularNumsStyle]}>
                   {`Saved ${formatMemoryDateLabel(selectedMemory.createdAt)}`}
                 </Text>
-                <Text style={styles.modalBody}>{selectedMemory.content}</Text>
+                <ScrollView
+                  style={styles.modalBodyScroll}
+                  showsVerticalScrollIndicator
+                >
+                  <Text style={styles.modalBody}>{selectedMemory.content}</Text>
+                </ScrollView>
 
                 <View style={styles.tagsRow}>
                   {selectedMemory.tags.map(tag => (
