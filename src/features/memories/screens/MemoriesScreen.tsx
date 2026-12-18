@@ -11,35 +11,19 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  MEMORY_TYPE_LABELS,
+  MemoryRecord,
+  MemoryType,
+  formatMemoryDateLabel,
+  normalizeMemoryTags,
+  searchMemoryRecords,
+} from '@/domain/types/memory';
 import { useResponsive } from '@/shared';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { addMemory, removeMemory } from '@/store/slices/memoriesSlice';
 import { colors, spacing, tabularNumsStyle } from '@/theme';
 import { styles } from './MemoriesScreen.styles';
-
-type MemoryType =
-  | 'technical_note'
-  | 'decision'
-  | 'learning'
-  | 'idea'
-  | 'personal_fact'
-  | 'project_note';
-
-interface MemoryItem {
-  id: string;
-  title: string;
-  content: string;
-  type: MemoryType;
-  tags: string[];
-  createdAtLabel: string;
-}
-
-const MEMORY_TYPE_LABELS: Record<MemoryType, string> = {
-  technical_note: 'Technical',
-  decision: 'Decision',
-  learning: 'Learning',
-  idea: 'Idea',
-  personal_fact: 'Personal',
-  project_note: 'Project',
-};
 
 const FILTER_OPTIONS: readonly { key: 'all' | MemoryType; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -50,47 +34,20 @@ const FILTER_OPTIONS: readonly { key: 'all' | MemoryType; label: string }[] = [
   { key: 'project_note', label: 'Project' },
 ];
 
-const INITIAL_MEMORIES: MemoryItem[] = [
-  {
-    id: 'mem-1',
-    title: 'Android MMKV Nitro Autolinking Fix',
-    content:
-      'Add react-native-nitro-modules as a direct dependency in package.json so Gradle autolinking includes :react-native-nitro-modules for react-native-mmkv.',
-    type: 'technical_note',
-    tags: ['android', 'mmkv', 'gradle'],
-    createdAtLabel: 'Dec 13, 2026',
-  },
-  {
-    id: 'mem-2',
-    title: 'Redux Toolkit + Repository Pattern',
-    content:
-      'Use Redux Toolkit for reactive UI/session state while keeping MMKV persistence behind SettingsRepository and domain interfaces for backend migration.',
-    type: 'decision',
-    tags: ['architecture', 'redux', 'mmkv'],
-    createdAtLabel: 'Dec 12, 2026',
-  },
-  {
-    id: 'mem-3',
-    title: 'JavaScript Closures & Lexical Scope',
-    content:
-      'A closure captures variables from its lexical environment by reference, preserving state across function invocations even after the outer scope returns.',
-    type: 'learning',
-    tags: ['javascript', 'fundamentals'],
-    createdAtLabel: 'Dec 11, 2026',
-  },
-];
-
 /**
- * Memories vault screen with search, category filters, detail view, and manual creation.
+ * Memories vault screen backed by Redux + MMKV with search, category filters, detail view, and creation.
  */
 export function MemoriesScreen() {
+  const dispatch = useAppDispatch();
+  const memories = useAppSelector(state => state.memories.items);
   const insets = useSafeAreaInsets();
   const { normalize, normalizeFont, isTablet } = useResponsive();
 
-  const [memories, setMemories] = useState<MemoryItem[]>(INITIAL_MEMORIES);
   const [query, setQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<'all' | MemoryType>('all');
-  const [selectedMemory, setSelectedMemory] = useState<MemoryItem | null>(null);
+  const [selectedMemory, setSelectedMemory] = useState<MemoryRecord | null>(
+    null,
+  );
 
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
@@ -102,24 +59,10 @@ export function MemoriesScreen() {
   const horizontalPadding = isTablet ? normalize(48) : spacing.pageMargin;
   const maxWidth = isTablet ? normalize(680) : undefined;
 
-  const filteredMemories = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return memories.filter(item => {
-      const matchesFilter =
-        activeFilter === 'all' || item.type === activeFilter;
-      if (!matchesFilter) {
-        return false;
-      }
-      if (!q) {
-        return true;
-      }
-      return (
-        item.title.toLowerCase().includes(q) ||
-        item.content.toLowerCase().includes(q) ||
-        item.tags.some(t => t.toLowerCase().includes(q))
-      );
-    });
-  }, [activeFilter, memories, query]);
+  const filteredMemories = useMemo(
+    () => searchMemoryRecords(memories, query, activeFilter),
+    [activeFilter, memories, query],
+  );
 
   const handleOpenComposer = () => {
     setDraftTitle('');
@@ -138,26 +81,21 @@ export function MemoriesScreen() {
       return;
     }
 
-    const parsedTags = draftTags
-      .split(',')
-      .map(tag => tag.trim().replace(/^#/, '').toLowerCase())
-      .filter(Boolean);
-
-    const newItem: MemoryItem = {
-      id: `mem-${Date.now()}`,
-      title,
-      content,
-      type: draftType,
-      tags: parsedTags.length > 0 ? parsedTags : ['note'],
-      createdAtLabel: 'Just now',
-    };
-
-    setMemories(prev => [newItem, ...prev]);
+    const parsedTags = normalizeMemoryTags(draftTags.split(','));
+    dispatch(
+      addMemory({
+        title,
+        content,
+        type: draftType,
+        tags: parsedTags,
+        source: 'user_entered',
+      }),
+    );
     setIsComposerOpen(false);
   };
 
   const handleDeleteMemory = (id: string) => {
-    setMemories(prev => prev.filter(item => item.id !== id));
+    dispatch(removeMemory(id));
     if (selectedMemory?.id === id) {
       setSelectedMemory(null);
     }
@@ -333,7 +271,7 @@ export function MemoriesScreen() {
 
               <View style={styles.cardHeaderRight}>
                 <Text style={[styles.dateText, tabularNumsStyle]}>
-                  {item.createdAtLabel}
+                  {formatMemoryDateLabel(item.createdAt)}
                 </Text>
                 <Pressable
                   onPress={() => handleDeleteMemory(item.id)}
@@ -403,7 +341,7 @@ export function MemoriesScreen() {
 
                 <Text style={styles.modalTitle}>{selectedMemory.title}</Text>
                 <Text style={[styles.modalMeta, tabularNumsStyle]}>
-                  {`Saved ${selectedMemory.createdAtLabel}`}
+                  {`Saved ${formatMemoryDateLabel(selectedMemory.createdAt)}`}
                 </Text>
                 <Text style={styles.modalBody}>{selectedMemory.content}</Text>
 
@@ -427,10 +365,7 @@ export function MemoriesScreen() {
         animationType="slide"
         onRequestClose={() => setIsComposerOpen(false)}
       >
-        <KeyboardAvoidingView
-          style={styles.modalBackdrop}
-          behavior="padding"
-        >
+        <KeyboardAvoidingView style={styles.modalBackdrop} behavior="padding">
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>New Memory</Text>

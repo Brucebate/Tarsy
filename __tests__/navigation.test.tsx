@@ -2,15 +2,21 @@ import React from 'react';
 import { DeviceEventEmitter, Keyboard, TextInput } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import App from '../App';
+import { getStorage } from '@/repositories/mmkv/storage';
 import { settingsRepository } from '@/repositories/mmkv/mmkvSettingsRepository';
 import { store } from '@/store';
+import { hydrateMemories } from '@/store/slices/memoriesSlice';
+import { hydrateTasks } from '@/store/slices/tasksSlice';
 import { completeOnboarding, resetOnboarding } from '@/store/slices/userSlice';
 
 beforeEach(() => {
   jest.useFakeTimers();
+  getStorage().clearAll();
   settingsRepository.resetOnboarding();
   store.dispatch(resetOnboarding());
   store.dispatch(completeOnboarding('Aarav'));
+  store.dispatch(hydrateMemories());
+  store.dispatch(hydrateTasks());
 });
 
 afterEach(() => {
@@ -118,8 +124,8 @@ test('navigates across all 5 tabs and exercises Chat/Voice, Memories, Tasks, and
     root.findByProps({ accessibilityLabel: 'Memories' }).props.onPress();
   });
   expect(
-    root.findByProps({ children: 'Android MMKV Nitro Autolinking Fix' }),
-  ).toBeTruthy();
+    root.findAllByProps({ children: 'Android MMKV Nitro Autolinking Fix' }).length,
+  ).toBeGreaterThanOrEqual(1);
 
   const searchInput = root.findByProps({
     accessibilityLabel: 'Search memories',
@@ -127,6 +133,7 @@ test('navigates across all 5 tabs and exercises Chat/Voice, Memories, Tasks, and
   await ReactTestRenderer.act(async () => {
     searchInput.props.onChangeText('Closures');
   });
+  expect(root.findByProps({ children: '1 MEMORY' })).toBeTruthy();
   expect(
     root.findByProps({ children: 'JavaScript Closures & Lexical Scope' }),
   ).toBeTruthy();
@@ -136,11 +143,11 @@ test('navigates across all 5 tabs and exercises Chat/Voice, Memories, Tasks, and
     root.findByProps({ accessibilityLabel: 'Tasks' }).props.onPress();
   });
   expect(
-    root.findByProps({ children: 'Revise JavaScript closures' }),
-  ).toBeTruthy();
+    root.findAllByProps({ children: 'Revise JavaScript closures' }).length,
+  ).toBeGreaterThanOrEqual(1);
 
   await ReactTestRenderer.act(async () => {
-    root
+    await root
       .findByProps({
         accessibilityLabel: 'Mark Revise JavaScript closures as completed',
       })

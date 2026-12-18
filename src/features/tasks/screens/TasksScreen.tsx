@@ -19,90 +19,43 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  REMINDER_OFFSET_DAY_BEFORE,
+  REMINDER_OFFSET_DUE_TIME,
+  TASK_DUE_PRESETS,
+  TaskDuePreset,
+  formatTaskDueLabel,
+  getTaskReminderSummary,
+  resolveDuePresetIso,
+} from '@/domain/types/task';
 import { useResponsive } from '@/shared';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import {
+  createTaskWithReminders,
+  deleteTaskWithReminders,
+  retryTaskReminder,
+  toggleTaskStatusWithReminders,
+} from '@/store/slices/tasksSlice';
 import { colors, spacing, tabularNumsStyle } from '@/theme';
 import { styles } from './TasksScreen.styles';
 
-type TaskStatus = 'pending' | 'completed';
 type TaskFilter = 'pending' | 'completed' | 'all';
 
-interface TaskItem {
-  id: string;
-  title: string;
-  notes: string | null;
-  dueLabel: string | null;
-  dayBeforeReminder: boolean;
-  dueTimeReminder: boolean;
-  status: TaskStatus;
-}
-
-const DUE_PRESETS = [
-  'Today, 7:00 PM',
-  'Tomorrow, 9:00 AM',
-  'Tomorrow, 7:00 PM',
-  'No due date',
-] as const;
-
-const INITIAL_TASKS: TaskItem[] = [
-  {
-    id: 'task-1',
-    title: 'Revise JavaScript closures',
-    notes: 'Review lexical scope, memory retention, and practical patterns.',
-    dueLabel: 'Tomorrow, 7:00 PM',
-    dayBeforeReminder: true,
-    dueTimeReminder: true,
-    status: 'pending',
-  },
-  {
-    id: 'task-2',
-    title: 'Test Notifee exact-alarm permission on Android',
-    notes: 'Verify day-before and due-time triggers survive app restart.',
-    dueLabel: 'Dec 16, 10:00 AM',
-    dayBeforeReminder: false,
-    dueTimeReminder: true,
-    status: 'pending',
-  },
-  {
-    id: 'task-3',
-    title: 'Link Instrument Serif & Plus Jakarta Sans fonts',
-    notes: 'Bundled static weights across Android and iOS.',
-    dueLabel: 'Dec 12, 11:15 PM',
-    dayBeforeReminder: false,
-    dueTimeReminder: false,
-    status: 'completed',
-  },
-];
-
-function getReminderSummary(task: TaskItem): string {
-  if (task.status === 'completed') {
-    return 'TRIGGERS CANCELLED';
-  }
-  if (task.dayBeforeReminder && task.dueTimeReminder) {
-    return 'DAY BEFORE · DUE TIME';
-  }
-  if (task.dayBeforeReminder) {
-    return 'DAY BEFORE';
-  }
-  if (task.dueTimeReminder) {
-    return 'DUE TIME';
-  }
-  return 'NO REMINDER';
-}
-
 /**
- * Tasks & Reminders screen supporting manual task creation, completion toggles, and reminder offsets.
+ * Tasks & Reminders screen backed by Redux + MMKV + Notifee local trigger scheduling.
  */
 export function TasksScreen() {
+  const dispatch = useAppDispatch();
+  const tasks = useAppSelector(state => state.tasks.items);
   const insets = useSafeAreaInsets();
   const { normalize, normalizeFont, isTablet } = useResponsive();
 
-  const [tasks, setTasks] = useState<TaskItem[]>(INITIAL_TASKS);
   const [filter, setFilter] = useState<TaskFilter>('pending');
 
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftNotes, setDraftNotes] = useState('');
-  const [draftDue, setDraftDue] = useState<string>(DUE_PRESETS[2]);
+  const [draftDue, setDraftDue] = useState<TaskDuePreset>(TASK_DUE_PRESETS[3]);
   const [draftDayBefore, setDraftDayBefore] = useState(true);
   const [draftDueTime, setDraftDueTime] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
@@ -123,27 +76,19 @@ export function TasksScreen() {
     return tasks.filter(t => t.status === filter);
   }, [filter, tasks]);
 
-  const handleToggleComplete = (id: string) => {
-    setTasks(prev =>
-      prev.map(task =>
-        task.id === id
-          ? {
-              ...task,
-              status: task.status === 'pending' ? 'completed' : 'pending',
-            }
-          : task,
-      ),
-    );
-  };
+  const handleToggleComplete = (id: string) =>
+    dispatch(toggleTaskStatusWithReminders(id));
 
-  const handleDeleteTask = (id: string) => {
-    setTasks(prev => prev.filter(task => task.id !== id));
-  };
+  const handleDeleteTask = (id: string) =>
+    dispatch(deleteTaskWithReminders(id));
+
+  const handleRetrySchedule = (id: string) =>
+    dispatch(retryTaskReminder(id));
 
   const handleOpenComposer = () => {
     setDraftTitle('');
     setDraftNotes('');
-    setDraftDue(DUE_PRESETS[2]);
+    setDraftDue(TASK_DUE_PRESETS[3]);
     setDraftDayBefore(true);
     setDraftDueTime(true);
     setFormError(null);
@@ -157,18 +102,25 @@ export function TasksScreen() {
       return;
     }
 
-    const hasDue = draftDue !== 'No due date';
-    const newTask: TaskItem = {
-      id: `task-${Date.now()}`,
-      title,
-      notes: draftNotes.trim() || null,
-      dueLabel: hasDue ? draftDue : null,
-      dayBeforeReminder: hasDue ? draftDayBefore : false,
-      dueTimeReminder: hasDue ? draftDueTime : false,
-      status: 'pending',
-    };
+    const dueAt = resolveDuePresetIso(draftDue);
+    const reminderOffsets: number[] = [];
+    if (dueAt) {
+      if (draftDayBefore) {
+        reminderOffsets.push(REMINDER_OFFSET_DAY_BEFORE);
+      }
+      if (draftDueTime) {
+        reminderOffsets.push(REMINDER_OFFSET_DUE_TIME);
+      }
+    }
 
-    setTasks(prev => [newTask, ...prev]);
+    dispatch(
+      createTaskWithReminders({
+        title,
+        notes: draftNotes.trim() || null,
+        dueAt,
+        reminderOffsets,
+      }),
+    );
     setFilter('pending');
     setIsComposerOpen(false);
   };
@@ -270,8 +222,13 @@ export function TasksScreen() {
         }
         renderItem={({ item }) => {
           const isCompleted = item.status === 'completed';
+          const dueLabel = formatTaskDueLabel(item.dueAt);
+          const hasScheduleError = !isCompleted && Boolean(item.lastScheduleError);
           const hasReminder =
-            !isCompleted && (item.dayBeforeReminder || item.dueTimeReminder);
+            !isCompleted &&
+            !hasScheduleError &&
+            Boolean(item.dueAt) &&
+            item.reminderOffsets.length > 0;
 
           return (
             <View
@@ -331,7 +288,7 @@ export function TasksScreen() {
                 ) : null}
 
                 <View style={styles.metaRow}>
-                  {item.dueLabel ? (
+                  {dueLabel ? (
                     <View style={styles.dueBadge}>
                       <Calendar
                         size={normalize(12)}
@@ -339,7 +296,7 @@ export function TasksScreen() {
                         strokeWidth={1.8}
                       />
                       <Text style={[styles.dueText, tabularNumsStyle]}>
-                        {item.dueLabel}
+                        {dueLabel}
                       </Text>
                     </View>
                   ) : null}
@@ -348,14 +305,17 @@ export function TasksScreen() {
                     style={[
                       styles.reminderBadge,
                       hasReminder && styles.reminderBadgeActive,
+                      hasScheduleError && styles.reminderBadgeError,
                     ]}
                   >
                     <Bell
                       size={normalize(11)}
                       color={
-                        hasReminder
-                          ? colors.onSecondaryContainer
-                          : colors.onSurfaceVariant
+                        hasScheduleError
+                          ? colors.error
+                          : hasReminder
+                            ? colors.onSecondaryContainer
+                            : colors.onSurfaceVariant
                       }
                       strokeWidth={1.9}
                     />
@@ -363,12 +323,29 @@ export function TasksScreen() {
                       style={[
                         styles.reminderText,
                         hasReminder && styles.reminderTextActive,
+                        hasScheduleError && styles.reminderTextError,
                       ]}
                     >
-                      {getReminderSummary(item)}
+                      {getTaskReminderSummary(item)}
                     </Text>
                   </View>
                 </View>
+
+                {hasScheduleError && item.lastScheduleError ? (
+                  <View style={styles.scheduleErrorRow}>
+                    <Text style={styles.scheduleErrorText}>
+                      {item.lastScheduleError}
+                    </Text>
+                    <Pressable
+                      onPress={() => handleRetrySchedule(item.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Retry reminder for ${item.title}`}
+                      style={styles.retryButton}
+                    >
+                      <Text style={styles.retryButtonText}>Retry</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
               </View>
             </View>
           );
@@ -429,7 +406,7 @@ export function TasksScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.presetsRow}
             >
-              {DUE_PRESETS.map(preset => {
+              {TASK_DUE_PRESETS.map(preset => {
                 const active = draftDue === preset;
                 return (
                   <Pressable

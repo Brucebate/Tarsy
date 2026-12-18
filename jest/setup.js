@@ -98,3 +98,63 @@ jest.mock('react-native-config', () => ({
   Config: {},
   default: {},
 }));
+
+jest.mock('@notifee/react-native', () => {
+  const triggerIds = new Set();
+  return {
+    __esModule: true,
+    default: {
+      requestPermission: jest.fn().mockResolvedValue({ authorizationStatus: 1 }),
+      getNotificationSettings: jest.fn().mockResolvedValue({
+        authorizationStatus: 1,
+        android: { alarm: 1 },
+      }),
+      createChannel: jest.fn().mockResolvedValue('tarsy-reminders'),
+      createTriggerNotification: jest.fn(async notification => {
+        const id = notification?.id || `notif-${triggerIds.size + 1}`;
+        triggerIds.add(id);
+        return id;
+      }),
+      cancelTriggerNotification: jest.fn(async id => {
+        triggerIds.delete(id);
+      }),
+      cancelAllNotifications: jest.fn(async ids => {
+        if (Array.isArray(ids)) {
+          ids.forEach(id => triggerIds.delete(id));
+        } else {
+          triggerIds.clear();
+        }
+      }),
+      getTriggerNotificationIds: jest.fn(async () => Array.from(triggerIds)),
+      openAlarmPermissionSettings: jest.fn().mockResolvedValue(undefined),
+      openNotificationSettings: jest.fn().mockResolvedValue(undefined),
+      onBackgroundEvent: jest.fn(),
+    },
+    AlarmType: {
+      SET: 0,
+      SET_AND_ALLOW_WHILE_IDLE: 1,
+      SET_EXACT: 2,
+      SET_EXACT_AND_ALLOW_WHILE_IDLE: 3,
+      SET_ALARM_CLOCK: 4,
+    },
+    AndroidImportance: {
+      DEFAULT: 3,
+      HIGH: 4,
+    },
+    AndroidNotificationSetting: {
+      NOT_SUPPORTED: -1,
+      DISABLED: 0,
+      ENABLED: 1,
+    },
+    AuthorizationStatus: {
+      NOT_DETERMINED: -1,
+      DENIED: 0,
+      AUTHORIZED: 1,
+      PROVISIONAL: 2,
+    },
+    TriggerType: {
+      TIMESTAMP: 0,
+      INTERVAL: 1,
+    },
+  };
+});

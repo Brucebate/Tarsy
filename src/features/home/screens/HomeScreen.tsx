@@ -1,9 +1,12 @@
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
 import { ArrowRight, Bell, BookOpen, Mic, Sparkles } from 'lucide-react-native';
+import { useMemo } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MainTabParamList } from '@/app/navigation/MainNavigator';
+import { formatMemoryDateLabel } from '@/domain/types/memory';
+import { formatTaskDueLabel } from '@/domain/types/task';
 import { getTimeOfDayGreeting } from '@/domain/types/user';
 import { useResponsive } from '@/shared';
 import { useAppSelector } from '@/store/hooks';
@@ -13,16 +16,49 @@ import { styles } from './HomeScreen.styles';
 type HomeNavProp = BottomTabNavigationProp<MainTabParamList, 'Home'>;
 
 /**
- * Clean editorial TARSY Home workspace greeting the user by name with quick capture and overview cards.
+ * Clean editorial TARSY Home workspace greeting the user by name with quick capture and live overview cards.
  */
 export function HomeScreen() {
   const navigation = useNavigation<HomeNavProp>();
   const userName = useAppSelector(state => state.user.userName);
+  const memories = useAppSelector(state => state.memories.items);
+  const tasks = useAppSelector(state => state.tasks.items);
   const insets = useSafeAreaInsets();
   const { normalizeFont, isTablet, normalize } = useResponsive();
 
   const greetingPrefix = getTimeOfDayGreeting();
   const displayName = userName || 'Engineer';
+
+  const { pendingCount, activeReminderCount, nextFocusTask } = useMemo(() => {
+    const pending = tasks.filter(task => task.status === 'pending');
+    const reminders = pending.filter(
+      task => Boolean(task.dueAt) && task.reminderOffsets.length > 0,
+    );
+
+    const sortedByDue = [...pending].sort((a, b) => {
+      if (a.dueAt && b.dueAt) {
+        return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
+      }
+      if (a.dueAt) {
+        return -1;
+      }
+      if (b.dueAt) {
+        return 1;
+      }
+      return 0;
+    });
+
+    return {
+      pendingCount: pending.length,
+      activeReminderCount: reminders.length,
+      nextFocusTask: sortedByDue[0] ?? null,
+    };
+  }, [tasks]);
+
+  const latestMemory = memories[0] ?? null;
+  const nextFocusDueLabel = nextFocusTask
+    ? formatTaskDueLabel(nextFocusTask.dueAt)
+    : null;
 
   return (
     <View
@@ -106,7 +142,9 @@ export function HomeScreen() {
               pressed && styles.pressedOpacity,
             ]}
           >
-            <Text style={[styles.metricValue, tabularNumsStyle]}>0</Text>
+            <Text style={[styles.metricValue, tabularNumsStyle]}>
+              {memories.length}
+            </Text>
             <Text style={styles.metricLabel}>Memories</Text>
           </Pressable>
 
@@ -117,7 +155,9 @@ export function HomeScreen() {
               pressed && styles.pressedOpacity,
             ]}
           >
-            <Text style={[styles.metricValue, tabularNumsStyle]}>0</Text>
+            <Text style={[styles.metricValue, tabularNumsStyle]}>
+              {pendingCount}
+            </Text>
             <Text style={styles.metricLabel}>Pending Tasks</Text>
           </Pressable>
 
@@ -128,7 +168,9 @@ export function HomeScreen() {
               pressed && styles.pressedOpacity,
             ]}
           >
-            <Text style={[styles.metricValue, tabularNumsStyle]}>0</Text>
+            <Text style={[styles.metricValue, tabularNumsStyle]}>
+              {activeReminderCount}
+            </Text>
             <Text style={styles.metricLabel}>Reminders</Text>
           </Pressable>
         </View>
@@ -150,7 +192,13 @@ export function HomeScreen() {
           </Pressable>
         </View>
 
-        <View style={styles.featureCard}>
+        <Pressable
+          onPress={() => navigation.navigate('Tasks')}
+          style={({ pressed }) => [
+            styles.featureCard,
+            pressed && styles.pressedOpacity,
+          ]}
+        >
           <View style={styles.featureIconWrap}>
             <Bell
               size={normalize(18)}
@@ -159,12 +207,21 @@ export function HomeScreen() {
             />
           </View>
           <View style={styles.featureCopy}>
-            <Text style={styles.featureTitle}>No reminders due today</Text>
-            <Text style={styles.featureBody}>
-              Ask TARSY to schedule a reminder, or add one manually from Tasks.
+            <Text style={styles.featureTitle} numberOfLines={1}>
+              {nextFocusTask ? nextFocusTask.title : 'No pending tasks'}
+            </Text>
+            <Text style={styles.featureBody} numberOfLines={2}>
+              {nextFocusTask
+                ? nextFocusDueLabel
+                  ? `Due ${nextFocusDueLabel}${
+                      nextFocusTask.notes ? ` · ${nextFocusTask.notes}` : ''
+                    }`
+                  : nextFocusTask.notes ??
+                    'Tap to manage reminder schedule or mark complete.'
+                : 'Ask TARSY to schedule a reminder, or add one manually from Tasks.'}
             </Text>
           </View>
-        </View>
+        </Pressable>
 
         {/* Section: Memory Vault */}
         <View style={styles.sectionHeader}>
@@ -183,7 +240,13 @@ export function HomeScreen() {
           </Pressable>
         </View>
 
-        <View style={styles.featureCard}>
+        <Pressable
+          onPress={() => navigation.navigate('Memories')}
+          style={({ pressed }) => [
+            styles.featureCard,
+            pressed && styles.pressedOpacity,
+          ]}
+        >
           <View style={styles.featureIconWrap}>
             <BookOpen
               size={normalize(18)}
@@ -192,15 +255,20 @@ export function HomeScreen() {
             />
           </View>
           <View style={styles.featureCopy}>
-            <Text style={styles.featureTitle}>
-              Ready to save your first note
+            <Text style={styles.featureTitle} numberOfLines={1}>
+              {latestMemory
+                ? latestMemory.title
+                : 'Ready to save your first note'}
             </Text>
-            <Text style={styles.featureBody}>
-              Capture technical fixes, decisions, and ideas—all stored locally
-              on this device.
+            <Text style={styles.featureBody} numberOfLines={2}>
+              {latestMemory
+                ? `${formatMemoryDateLabel(latestMemory.createdAt)} · ${
+                    latestMemory.content
+                  }`
+                : 'Capture technical fixes, decisions, and ideas—all stored locally on this device.'}
             </Text>
           </View>
-        </View>
+        </Pressable>
       </ScrollView>
     </View>
   );

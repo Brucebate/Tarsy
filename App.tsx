@@ -7,7 +7,7 @@
 
 import { NavigationContainer } from '@react-navigation/native';
 import { useEffect } from 'react';
-import { StatusBar } from 'react-native';
+import { AppState, StatusBar } from 'react-native';
 import BootSplash from 'react-native-bootsplash';
 import {
   SafeAreaProvider,
@@ -16,8 +16,14 @@ import {
 import { Provider } from 'react-redux';
 import { MainNavigator } from '@/app/navigation/MainNavigator';
 import { OnboardingScreen } from '@/features/onboarding/screens/OnboardingScreen';
+import { ensureNotificationPermission } from '@/services/notifications/reminderScheduler';
 import { store } from '@/store';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { hydrateMemories } from '@/store/slices/memoriesSlice';
+import {
+  hydrateTasks,
+  reconcileTaskSchedules,
+} from '@/store/slices/tasksSlice';
 import { hydrateUser } from '@/store/slices/userSlice';
 
 function App() {
@@ -39,6 +45,19 @@ function AppRoot() {
 
   useEffect(() => {
     dispatch(hydrateUser());
+    dispatch(hydrateMemories());
+    dispatch(hydrateTasks());
+    dispatch(reconcileTaskSchedules());
+
+    const subscription = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active') {
+        dispatch(reconcileTaskSchedules());
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
   }, [dispatch]);
 
   useEffect(() => {
@@ -46,6 +65,25 @@ function AppRoot() {
       BootSplash.hide({ fade: true });
     }
   }, [hydrated]);
+
+  useEffect(() => {
+    if (!hydrated || !hasCompletedOnboarding) {
+      return;
+    }
+
+    let active = true;
+    ensureNotificationPermission()
+      .then(result => {
+        if (active && result.granted) {
+          dispatch(reconcileTaskSchedules());
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [dispatch, hydrated, hasCompletedOnboarding]);
 
   if (!hydrated) {
     return null;

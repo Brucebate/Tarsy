@@ -160,6 +160,39 @@ export const styles = StyleSheet.create({
   reminderTextActive: {
     color: colors.onSecondaryContainer,
   },
+  reminderBadgeError: {
+    backgroundColor: colors.surfaceContainerHigh,
+    borderWidth: borders.hairlineWidth,
+    borderColor: colors.error,
+  },
+  reminderTextError: {
+    color: colors.error,
+  },
+  scheduleErrorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: normalize(spacing.gutterSm),
+    marginTop: normalizeVertical(spacing.gutterSm),
+    paddingTop: normalizeVertical(spacing.gutterSm),
+    borderTopWidth: borders.hairlineWidth,
+    borderTopColor: colors.outline,
+  },
+  scheduleErrorText: {
+    ...responsiveText(typography.labelSm),
+    color: colors.error,
+    flex: 1,
+  },
+  retryButton: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.full,
+    paddingHorizontal: normalize(spacing.gutterSm + 4),
+    paddingVertical: normalizeVertical(4),
+  },
+  retryButtonText: {
+    ...responsiveText(typography.labelSm),
+    color: colors.onPrimary,
+  },
   emptyCard: {
     backgroundColor: colors.surfaceContainer,
     borderWidth: borders.hairlineWidth,

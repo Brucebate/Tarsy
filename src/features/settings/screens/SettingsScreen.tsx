@@ -12,8 +12,9 @@ import {
   Volume2,
   X,
 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  AppState,
   Modal,
   Pressable,
   ScrollView,
@@ -24,8 +25,13 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { sanitizeUserName } from '@/domain/types/user';
+import {
+  getReminderPermissionStatus,
+  requestOrOpenNotificationSettings,
+} from '@/services/notifications/reminderScheduler';
 import { useResponsive } from '@/shared';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { reconcileTaskSchedules } from '@/store/slices/tasksSlice';
 import { resetOnboarding, updateUserName } from '@/store/slices/userSlice';
 import { colors, spacing } from '@/theme';
 import { styles } from './SettingsScreen.styles';
@@ -36,6 +42,8 @@ import { styles } from './SettingsScreen.styles';
 export function SettingsScreen() {
   const dispatch = useAppDispatch();
   const userState = useAppSelector(state => state.user);
+  const memories = useAppSelector(state => state.memories.items);
+  const tasks = useAppSelector(state => state.tasks.items);
   const insets = useSafeAreaInsets();
   const { normalize, normalizeFont, isTablet } = useResponsive();
 
@@ -45,13 +53,49 @@ export function SettingsScreen() {
 
   const [reviewTranscript, setReviewTranscript] = useState(true);
   const [voiceReplies, setVoiceReplies] = useState(false);
+  const [reminderChipLabel, setReminderChipLabel] = useState('READY');
 
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isConfirmResetOpen, setIsConfirmResetOpen] = useState(false);
 
+  const refreshPermissionChip = useCallback(async () => {
+    const status = await getReminderPermissionStatus();
+    if (!status.authorized) {
+      setReminderChipLabel('PERMISSION OFF');
+    } else if (status.pendingTriggerCount > 0) {
+      setReminderChipLabel(`${status.pendingTriggerCount} ACTIVE`);
+    } else {
+      setReminderChipLabel('READY');
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshPermissionChip();
+
+    const subscription = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active') {
+        refreshPermissionChip();
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [refreshPermissionChip, tasks.length]);
+
   const displayName = userState.userName || 'Engineer';
   const horizontalPadding = isTablet ? normalize(48) : spacing.pageMargin;
   const maxWidth = isTablet ? normalize(640) : undefined;
+
+  const handleCheckReminderPermission = async () => {
+    const status = await requestOrOpenNotificationSettings();
+    if (!status.authorized) {
+      setReminderChipLabel('PERMISSION OFF');
+      return;
+    }
+    await dispatch(reconcileTaskSchedules());
+    await refreshPermissionChip();
+  };
 
   const handleSaveName = () => {
     const cleaned = sanitizeUserName(draftName);
@@ -76,6 +120,11 @@ export function SettingsScreen() {
       preferences: {
         reviewTranscriptBeforeAction: reviewTranscript,
         voiceRepliesEnabled: voiceReplies,
+      },
+      summary: {
+        memoriesCount: memories.length,
+        tasksCount: tasks.length,
+        pendingTasksCount: tasks.filter(t => t.status === 'pending').length,
       },
     },
     null,
@@ -225,7 +274,15 @@ export function SettingsScreen() {
         {/* Section 2: Voice & Notifications */}
         <Text style={styles.sectionLabel}>VOICE &amp; NOTIFICATIONS</Text>
         <View style={styles.groupCard}>
-          <View style={styles.row}>
+          <Pressable
+            onPress={handleCheckReminderPermission}
+            accessibilityRole="button"
+            accessibilityLabel="Local Reminders Permission"
+            style={({ pressed }) => [
+              styles.row,
+              pressed && styles.rowPressed,
+            ]}
+          >
             <View style={styles.rowIconBox}>
               <Bell
                 size={normalize(17)}
@@ -240,9 +297,9 @@ export function SettingsScreen() {
               </Text>
             </View>
             <View style={styles.statusChip}>
-              <Text style={styles.statusChipText}>READY</Text>
+              <Text style={styles.statusChipText}>{reminderChipLabel}</Text>
             </View>
-          </View>
+          </Pressable>
 
           <View style={styles.divider} />
 
