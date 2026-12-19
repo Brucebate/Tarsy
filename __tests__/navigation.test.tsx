@@ -1,5 +1,6 @@
+import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import React from 'react';
-import { DeviceEventEmitter, Keyboard, TextInput } from 'react-native';
+import { DeviceEventEmitter, Keyboard, Platform, TextInput } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import App from '../App';
 import { getStorage } from '@/repositories/mmkv/storage';
@@ -148,7 +149,7 @@ test('navigates across all 5 tabs and exercises Chat/Voice, Memories, Tasks, and
     root.findByProps({ children: 'JavaScript Closures & Lexical Scope' }),
   ).toBeTruthy();
 
-  // Tasks tab: renders pending tasks and toggles completion
+  // Tasks tab: renders pending tasks, uses TimePicker controls in Bottom Sheet, and toggles completion
   await ReactTestRenderer.act(async () => {
     root.findByProps({ accessibilityLabel: 'Tasks' }).props.onPress();
   });
@@ -156,6 +157,39 @@ test('navigates across all 5 tabs and exercises Chat/Voice, Memories, Tasks, and
     root.findAllByProps({ children: 'Revise JavaScript closures' }).length,
   ).toBeGreaterThanOrEqual(1);
 
+  await ReactTestRenderer.act(async () => {
+    root.findByProps({ accessibilityLabel: 'New Task' }).props.onPress();
+  });
+  const dateBtn = root.findByProps({ accessibilityLabel: 'Select due date' });
+  const timeBtn = root.findByProps({ accessibilityLabel: 'Select due time' });
+  expect(dateBtn).toBeTruthy();
+  expect(timeBtn).toBeTruthy();
+
+  const originalOs = Platform.OS;
+  Platform.OS = 'android';
+  try {
+    await ReactTestRenderer.act(async () => {
+      dateBtn.props.onPress();
+      timeBtn.props.onPress();
+    });
+    expect(DateTimePickerAndroid.open).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'date' }),
+    );
+    expect(DateTimePickerAndroid.open).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'time' }),
+    );
+    expect(DateTimePickerAndroid.open).not.toHaveBeenCalledWith(
+      expect.objectContaining({ design: 'material' }),
+    );
+  } finally {
+    Platform.OS = originalOs;
+  }
+
+  await ReactTestRenderer.act(async () => {
+    root
+      .findByProps({ accessibilityLabel: 'Open Revise JavaScript closures' })
+      .props.onPress();
+  });
   await ReactTestRenderer.act(async () => {
     await root
       .findByProps({

@@ -77,6 +77,70 @@ jest.mock('lottie-react-native', () => {
   return props => React.createElement(View, props);
 });
 
+jest.mock('react-native-worklets', () => ({
+  __esModule: true,
+  createSerializable: val => val,
+  runOnUI: fn => fn,
+  runOnJS: fn => fn,
+  scheduleOnRN: fn => fn,
+  scheduleOnUI: fn => fn,
+}));
+
+jest.mock('react-native-reanimated', () =>
+  require('react-native-reanimated/mock'),
+);
+
+jest.mock('react-native-gesture-handler', () => {
+  const ReactNative = require('react-native');
+  const passthrough = ({ children }) => children;
+  return {
+    __esModule: true,
+    GestureHandlerRootView: passthrough,
+    GestureDetector: passthrough,
+    Gesture: {
+      Pan: () => ({
+        onStart: () => ({}),
+        onUpdate: () => ({}),
+        onEnd: () => ({}),
+      }),
+      Tap: () => ({ onEnd: () => ({}) }),
+      Simultaneous: () => ({}),
+    },
+    State: {
+      UNDETERMINED: 0,
+      FAILED: 1,
+      BEGAN: 2,
+      CANCELLED: 3,
+      ACTIVE: 4,
+      END: 5,
+    },
+    TextInput: ReactNative.TextInput,
+    ScrollView: ReactNative.ScrollView,
+    FlatList: ReactNative.FlatList,
+    Switch: ReactNative.Switch,
+    TouchableOpacity: ReactNative.TouchableOpacity,
+    TouchableHighlight: ReactNative.TouchableHighlight,
+    TouchableWithoutFeedback: ReactNative.TouchableWithoutFeedback,
+  };
+});
+
+jest.mock('@gorhom/bottom-sheet', () =>
+  require('@gorhom/bottom-sheet/mock'),
+);
+
+jest.mock('@react-native-community/datetimepicker', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: props => React.createElement(View, props),
+    DateTimePickerAndroid: {
+      open: jest.fn(),
+      dismiss: jest.fn().mockResolvedValue(true),
+    },
+  };
+});
+
 const { NativeModules, PermissionsAndroid } = require('react-native');
 
 NativeModules.TarsySpeech = {

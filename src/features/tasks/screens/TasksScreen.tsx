@@ -1,45 +1,46 @@
+import { BottomSheetModal, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import {
+  ArrowRight,
   Bell,
   Calendar,
   Check,
   Plus,
   Trash2,
-  X,
 } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   FlatList,
-  KeyboardAvoidingView,
-  Modal,
   Pressable,
-  ScrollView,
+  SectionList,
   Switch,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   REMINDER_OFFSET_DUE_TIME,
-  TASK_DUE_PRESETS,
-  TaskDuePreset,
+  TaskRecord,
+  buildDefaultTaskTimeValue,
+  buildTaskDueDate,
   formatTaskDueLabel,
   getTaskReminderSummary,
+  groupPendingTasks,
   resolveAdaptiveReminderOffsets,
-  resolveDuePresetIso,
 } from '@/domain/types/task';
-import { useResponsive } from '@/shared';
+import { TaskTimePicker } from '@/features/tasks/components/TaskTimePicker';
+import { TarsyBottomSheet, useResponsive } from '@/shared';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
   createTaskWithReminders,
   deleteTaskWithReminders,
   retryTaskReminder,
   toggleTaskStatusWithReminders,
+  updateTaskWithReminders,
 } from '@/store/slices/tasksSlice';
 import { colors, spacing, tabularNumsStyle } from '@/theme';
 import { styles } from './TasksScreen.styles';
 
-type TaskFilter = 'pending' | 'completed' | 'all';
+type TaskFilter = 'pending' | 'overdue' | 'completed' | 'all';
 
 /**
  * Tasks & Reminders screen backed by Redux + MMKV + Notifee local trigger scheduling.
@@ -52,10 +53,16 @@ export function TasksScreen() {
 
   const [filter, setFilter] = useState<TaskFilter>('pending');
 
-  const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const newTaskSheetRef = useRef<BottomSheetModal>(null);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftNotes, setDraftNotes] = useState('');
-  const [draftDue, setDraftDue] = useState<TaskDuePreset>(TASK_DUE_PRESETS[3]);
+  const [hasDueDate, setHasDueDate] = useState(true);
+  const [draftDueDate, setDraftDueDate] = useState<Date>(() =>
+    buildTaskDueDate(buildDefaultTaskTimeValue()),
+  );
+  const [hasPickedDate, setHasPickedDate] = useState(false);
+  const [hasPickedTime, setHasPickedTime] = useState(false);
   const [draftSmartReminders, setDraftSmartReminders] = useState(true);
   const [draftDueTime, setDraftDueTime] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -64,14 +71,45 @@ export function TasksScreen() {
   const maxWidth = isTablet ? normalize(680) : undefined;
 
   const counts = useMemo(() => {
-    const pending = tasks.filter(t => t.status === 'pending').length;
+    const nowMs = Date.now();
+    const overdue = tasks.filter(
+      t =>
+        t.status === 'pending' &&
+        Boolean(t.dueAt) &&
+        new Date(t.dueAt!).getTime() <= nowMs,
+    ).length;
+    const pending = tasks.filter(
+      t =>
+        t.status === 'pending' &&
+        (!t.dueAt || new Date(t.dueAt).getTime() > nowMs),
+    ).length;
     const completed = tasks.filter(t => t.status === 'completed').length;
-    return { pending, completed, all: tasks.length };
+    return { pending, overdue, completed, all: tasks.length };
   }, [tasks]);
+
+  const pendingSections = useMemo(
+    () =>
+      groupPendingTasks(tasks).filter(section => section.key !== 'overdue'),
+    [tasks],
+  );
 
   const filteredTasks = useMemo(() => {
     if (filter === 'all') {
       return tasks;
+    }
+    if (filter === 'overdue') {
+      const nowMs = Date.now();
+      return tasks
+        .filter(
+          t =>
+            t.status === 'pending' &&
+            Boolean(t.dueAt) &&
+            new Date(t.dueAt!).getTime() <= nowMs,
+        )
+        .sort(
+          (a, b) =>
+            new Date(a.dueAt!).getTime() - new Date(b.dueAt!).getTime(),
+        );
     }
     return tasks.filter(t => t.status === filter);
   }, [filter, tasks]);
@@ -86,14 +124,49 @@ export function TasksScreen() {
     dispatch(retryTaskReminder(id));
 
   const handleOpenComposer = () => {
+    setEditingTaskId(null);
     setDraftTitle('');
     setDraftNotes('');
-    setDraftDue(TASK_DUE_PRESETS[3]);
+    setHasDueDate(true);
+    setDraftDueDate(buildTaskDueDate(buildDefaultTaskTimeValue()));
+    setHasPickedDate(false);
+    setHasPickedTime(false);
     setDraftSmartReminders(true);
     setDraftDueTime(false);
     setFormError(null);
-    setIsComposerOpen(true);
+    newTaskSheetRef.current?.present();
   };
+
+  const handleOpenReschedule = (task: TaskRecord) => {
+    const now = new Date();
+    const existingDue = task.dueAt ? new Date(task.dueAt) : null;
+    const hasValidDue =
+      existingDue !== null && !Number.isNaN(existingDue.getTime());
+
+    setEditingTaskId(task.id);
+    setDraftTitle(task.title);
+    setDraftNotes(task.notes ?? '');
+    setHasDueDate(Boolean(task.dueAt));
+    setDraftDueDate(
+      hasValidDue
+        ? existingDue
+        : buildTaskDueDate(buildDefaultTaskTimeValue(now), now),
+    );
+    setHasPickedDate(hasValidDue);
+    setHasPickedTime(hasValidDue);
+    setDraftSmartReminders(true);
+    setDraftDueTime(task.reminderOffsets.includes(REMINDER_OFFSET_DUE_TIME));
+    setFormError(null);
+    newTaskSheetRef.current?.present();
+  };
+
+  const editingTask = useMemo(
+    () =>
+      editingTaskId
+        ? tasks.find(task => task.id === editingTaskId) ?? null
+        : null,
+    [editingTaskId, tasks],
+  );
 
   const handleCreateTask = () => {
     const title = draftTitle.trim();
@@ -103,7 +176,23 @@ export function TasksScreen() {
     }
 
     const now = new Date();
-    const dueAt = resolveDuePresetIso(draftDue, now);
+    let dueAt: string | null = null;
+    if (hasDueDate) {
+      if (!hasPickedDate || !hasPickedTime) {
+        setFormError(
+          'Please select both a due date and time (or switch to No due date).',
+        );
+        return;
+      }
+      if (draftDueDate.getTime() <= now.getTime()) {
+        setFormError(
+          'Please pick a future time (or switch to No due date).',
+        );
+        return;
+      }
+      dueAt = draftDueDate.toISOString();
+    }
+
     let reminderOffsets: number[] = [];
     if (dueAt) {
       if (draftSmartReminders) {
@@ -117,16 +206,144 @@ export function TasksScreen() {
       }
     }
 
-    dispatch(
-      createTaskWithReminders({
-        title,
-        notes: draftNotes.trim() || null,
-        dueAt,
-        reminderOffsets,
-      }),
-    );
+    if (editingTaskId) {
+      dispatch(
+        updateTaskWithReminders({
+          id: editingTaskId,
+          patch: {
+            title,
+            notes: draftNotes.trim() || null,
+            dueAt,
+            reminderOffsets,
+          },
+        }),
+      );
+    } else {
+      dispatch(
+        createTaskWithReminders({
+          title,
+          notes: draftNotes.trim() || null,
+          dueAt,
+          reminderOffsets,
+        }),
+      );
+    }
+    setEditingTaskId(null);
     setFilter('pending');
-    setIsComposerOpen(false);
+    newTaskSheetRef.current?.dismiss();
+  };
+
+  const renderTaskCard = ({ item }: { item: TaskRecord }) => {
+    const isCompleted = item.status === 'completed';
+    const dueLabel = formatTaskDueLabel(item.dueAt);
+    const hasScheduleError = !isCompleted && Boolean(item.lastScheduleError);
+    const isOverdue =
+      !isCompleted &&
+      Boolean(item.dueAt) &&
+      new Date(item.dueAt!).getTime() <= Date.now();
+    const hasReminder =
+      !isCompleted &&
+      !hasScheduleError &&
+      !isOverdue &&
+      Boolean(item.dueAt) &&
+      item.reminderOffsets.length > 0;
+
+    return (
+      <Pressable
+        onPress={() => handleOpenReschedule(item)}
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${item.title}`}
+        style={({ pressed }) => [
+          styles.taskCard,
+          isCompleted && styles.taskCardCompleted,
+          isOverdue && styles.taskCardOverdue,
+          pressed && styles.pressedOpacity,
+        ]}
+      >
+        <View style={styles.taskBody}>
+          <Text
+            style={[
+              styles.taskTitle,
+              isCompleted && styles.taskTitleCompleted,
+            ]}
+          >
+            {item.title}
+          </Text>
+
+          {item.notes ? (
+            <Text style={styles.taskNotes}>{item.notes}</Text>
+          ) : null}
+
+          <View style={styles.metaRow}>
+            {dueLabel ? (
+              <View style={styles.dueBadge}>
+                <Calendar
+                  size={normalize(12)}
+                  color={colors.onSurfaceVariant}
+                  strokeWidth={1.8}
+                />
+                <Text style={[styles.dueText, tabularNumsStyle]}>
+                  {dueLabel}
+                </Text>
+              </View>
+            ) : null}
+
+            <View
+              style={[
+                styles.reminderBadge,
+                hasReminder && styles.reminderBadgeActive,
+                (hasScheduleError || isOverdue) && styles.reminderBadgeError,
+              ]}
+            >
+              <Bell
+                size={normalize(11)}
+                color={
+                  hasScheduleError || isOverdue
+                    ? colors.error
+                    : hasReminder
+                      ? colors.onSecondaryContainer
+                      : colors.onSurfaceVariant
+                }
+                strokeWidth={1.9}
+              />
+              <Text
+                style={[
+                  styles.reminderText,
+                  hasReminder && styles.reminderTextActive,
+                  (hasScheduleError || isOverdue) && styles.reminderTextError,
+                ]}
+              >
+                {getTaskReminderSummary(item)}
+              </Text>
+            </View>
+          </View>
+
+          {hasScheduleError && item.lastScheduleError ? (
+            <View style={styles.scheduleErrorRow}>
+              <Text style={styles.scheduleErrorText}>
+                {item.lastScheduleError}
+              </Text>
+              <Pressable
+                onPress={() => handleRetrySchedule(item.id)}
+                accessibilityRole="button"
+                accessibilityLabel={`Retry reminder for ${item.title}`}
+                style={styles.retryButton}
+              >
+                <Text style={styles.retryButtonText}>Retry</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+
+        <View style={styles.cardRightAction}>
+          <ArrowRight
+            size={normalize(15)}
+            color={colors.onPrimary}
+            strokeWidth={2.2}
+          />
+        </View>
+      </Pressable>
+    );
   };
 
   return (
@@ -176,6 +393,7 @@ export function TasksScreen() {
         {(
           [
             { key: 'pending', label: `Pending · ${counts.pending}` },
+            { key: 'overdue', label: `Overdue · ${counts.overdue}` },
             { key: 'completed', label: `Completed · ${counts.completed}` },
             { key: 'all', label: `All · ${counts.all}` },
           ] as const
@@ -188,6 +406,7 @@ export function TasksScreen() {
               style={[styles.filterTab, active && styles.filterTabActive]}
             >
               <Text
+                numberOfLines={1}
                 style={[
                   styles.filterTabText,
                   tabularNumsStyle,
@@ -202,298 +421,243 @@ export function TasksScreen() {
       </View>
 
       {/* Tasks List */}
-      <FlatList
-        data={filteredTasks}
-        keyExtractor={item => item.id}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.listContent,
-          styles.centeredContainer,
-          {
-            paddingHorizontal: horizontalPadding,
-            paddingBottom: insets.bottom + normalize(84),
-            maxWidth,
-          },
-        ]}
-        ListEmptyComponent={
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>Nothing here yet</Text>
-            <Text style={styles.emptyBody}>
-              Tap + New to create a task manually or ask TARSY in Chat &amp;
-              Voice.
-            </Text>
-          </View>
-        }
-        renderItem={({ item }) => {
-          const isCompleted = item.status === 'completed';
-          const dueLabel = formatTaskDueLabel(item.dueAt);
-          const hasScheduleError = !isCompleted && Boolean(item.lastScheduleError);
-          const hasReminder =
-            !isCompleted &&
-            !hasScheduleError &&
-            Boolean(item.dueAt) &&
-            item.reminderOffsets.length > 0;
-
-          return (
-            <View
-              style={[
-                styles.taskCard,
-                isCompleted && styles.taskCardCompleted,
-              ]}
-            >
-              <Pressable
-                onPress={() => handleToggleComplete(item.id)}
-                hitSlop={8}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: isCompleted }}
-                accessibilityLabel={`Mark ${item.title} as ${
-                  isCompleted ? 'pending' : 'completed'
-                }`}
+      {filter === 'pending' ? (
+        <SectionList
+          sections={pendingSections}
+          keyExtractor={item => item.id}
+          stickySectionHeadersEnabled={false}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[
+            styles.listContent,
+            styles.centeredContainer,
+            {
+              paddingHorizontal: horizontalPadding,
+              paddingBottom: insets.bottom + normalize(84),
+              maxWidth,
+            },
+          ]}
+          ListEmptyComponent={
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>Nothing pending</Text>
+              <Text style={styles.emptyBody}>
+                Tap + New to create a task manually or ask TARSY in Chat &amp;
+                Voice.
+              </Text>
+            </View>
+          }
+          renderSectionHeader={({ section }) => (
+            <View style={styles.sectionHeaderRow}>
+              <Text
                 style={[
-                  styles.checkbox,
-                  isCompleted && styles.checkboxCompleted,
+                  styles.sectionHeaderText,
+                  tabularNumsStyle,
+                  section.key === 'overdue' && styles.sectionHeaderOverdue,
                 ]}
               >
-                {isCompleted ? (
-                  <Check
-                    size={normalize(14)}
-                    color={colors.onPrimary}
-                    strokeWidth={2.5}
-                  />
-                ) : null}
-              </Pressable>
-
-              <View style={styles.taskBody}>
-                <View style={styles.taskTopRow}>
-                  <Text
-                    style={[
-                      styles.taskTitle,
-                      isCompleted && styles.taskTitleCompleted,
-                    ]}
-                  >
-                    {item.title}
-                  </Text>
-                  <Pressable
-                    onPress={() => handleDeleteTask(item.id)}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Delete ${item.title}`}
-                  >
-                    <Trash2
-                      size={normalize(15)}
-                      color={colors.onSurfaceVariant}
-                      strokeWidth={1.75}
-                    />
-                  </Pressable>
-                </View>
-
-                {item.notes ? (
-                  <Text style={styles.taskNotes}>{item.notes}</Text>
-                ) : null}
-
-                <View style={styles.metaRow}>
-                  {dueLabel ? (
-                    <View style={styles.dueBadge}>
-                      <Calendar
-                        size={normalize(12)}
-                        color={colors.onSurfaceVariant}
-                        strokeWidth={1.8}
-                      />
-                      <Text style={[styles.dueText, tabularNumsStyle]}>
-                        {dueLabel}
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  <View
-                    style={[
-                      styles.reminderBadge,
-                      hasReminder && styles.reminderBadgeActive,
-                      hasScheduleError && styles.reminderBadgeError,
-                    ]}
-                  >
-                    <Bell
-                      size={normalize(11)}
-                      color={
-                        hasScheduleError
-                          ? colors.error
-                          : hasReminder
-                            ? colors.onSecondaryContainer
-                            : colors.onSurfaceVariant
-                      }
-                      strokeWidth={1.9}
-                    />
-                    <Text
-                      style={[
-                        styles.reminderText,
-                        hasReminder && styles.reminderTextActive,
-                        hasScheduleError && styles.reminderTextError,
-                      ]}
-                    >
-                      {getTaskReminderSummary(item)}
-                    </Text>
-                  </View>
-                </View>
-
-                {hasScheduleError && item.lastScheduleError ? (
-                  <View style={styles.scheduleErrorRow}>
-                    <Text style={styles.scheduleErrorText}>
-                      {item.lastScheduleError}
-                    </Text>
-                    <Pressable
-                      onPress={() => handleRetrySchedule(item.id)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Retry reminder for ${item.title}`}
-                      style={styles.retryButton}
-                    >
-                      <Text style={styles.retryButtonText}>Retry</Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-              </View>
+                {`${section.title} · ${section.data.length}`}
+              </Text>
             </View>
-          );
-        }}
-      />
+          )}
+          renderItem={renderTaskCard}
+        />
+      ) : (
+        <FlatList
+          data={filteredTasks}
+          keyExtractor={item => item.id}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[
+            styles.listContent,
+            styles.centeredContainer,
+            {
+              paddingHorizontal: horizontalPadding,
+              paddingBottom: insets.bottom + normalize(84),
+              maxWidth,
+            },
+          ]}
+          ListEmptyComponent={
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>Nothing here yet</Text>
+              <Text style={styles.emptyBody}>
+                Tap + New to create a task manually or ask TARSY in Chat &amp;
+                Voice.
+              </Text>
+            </View>
+          }
+          renderItem={renderTaskCard}
+        />
+      )}
 
-      {/* New Task & Reminder Modal */}
-      <Modal
-        visible={isComposerOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setIsComposerOpen(false)}
+      {/* New / Reschedule Task Gorhom Bottom Sheet */}
+      <TarsyBottomSheet
+        ref={newTaskSheetRef}
+        title={editingTaskId ? 'Reschedule Task' : 'New Task'}
+        onDismiss={() => setEditingTaskId(null)}
+        closeAccessibilityLabel="Cancel new task"
       >
-        <KeyboardAvoidingView style={styles.modalBackdrop} behavior="padding">
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>New Task &amp; Reminder</Text>
-              <Pressable
-                onPress={() => setIsComposerOpen(false)}
-                hitSlop={10}
-                accessibilityLabel="Cancel new task"
-              >
-                <X
-                  size={normalize(20)}
-                  color={colors.onBackground}
-                  strokeWidth={1.9}
-                />
-              </Pressable>
+        <Text style={[styles.fieldLabel, styles.firstFieldLabel]}>
+          Task title
+        </Text>
+        <BottomSheetTextInput
+          value={draftTitle}
+          onChangeText={text => {
+            setDraftTitle(text);
+            if (formError) {
+              setFormError(null);
+            }
+          }}
+          placeholder="e.g., Buy vegetables and milk"
+          placeholderTextColor={colors.outlineVariant}
+          style={styles.input}
+        />
+
+        <Text style={styles.fieldLabel}>Notes (optional)</Text>
+        <BottomSheetTextInput
+          value={draftNotes}
+          onChangeText={setDraftNotes}
+          placeholder="Checklist, items, or extra details..."
+          placeholderTextColor={colors.outlineVariant}
+          multiline
+          numberOfLines={3}
+          scrollEnabled
+          style={[styles.input, styles.notesInput]}
+        />
+
+        <TaskTimePicker
+          hasDueDate={hasDueDate}
+          onToggleDueDate={enabled => {
+            setHasDueDate(enabled);
+            if (formError) {
+              setFormError(null);
+            }
+          }}
+          dueDate={draftDueDate}
+          hasPickedDate={hasPickedDate}
+          hasPickedTime={hasPickedTime}
+          onChangeDueDate={(next, picked) => {
+            setDraftDueDate(next);
+            if (picked.date) {
+              setHasPickedDate(true);
+            }
+            if (picked.time) {
+              setHasPickedTime(true);
+            }
+            if (formError) {
+              setFormError(null);
+            }
+          }}
+          includeDueTime={draftDueTime}
+        />
+
+        {hasDueDate ? (
+          <View style={styles.togglesCard}>
+            <View style={styles.toggleRow}>
+              <View style={styles.toggleCopy}>
+                <Text style={styles.toggleTitle}>Smart reminders</Text>
+                <Text style={styles.toggleSub}>
+                  24h &amp; 1h before (≥24h) · 2h &amp; 10m before (&lt;24h)
+                </Text>
+              </View>
+              <Switch
+                value={draftSmartReminders}
+                onValueChange={setDraftSmartReminders}
+                trackColor={{
+                  false: colors.outlineVariant,
+                  true: colors.secondary,
+                }}
+                thumbColor={colors.background}
+              />
             </View>
 
-            <Text style={styles.fieldLabel}>Task title</Text>
-            <TextInput
-              value={draftTitle}
-              onChangeText={text => {
-                setDraftTitle(text);
-                if (formError) {
-                  setFormError(null);
-                }
-              }}
-              placeholder="e.g., Revise closures tomorrow at 7 PM"
-              placeholderTextColor={colors.outlineVariant}
-              style={styles.input}
-            />
+            <View style={styles.divider} />
 
-            <Text style={styles.fieldLabel}>Notes (optional)</Text>
-            <TextInput
-              value={draftNotes}
-              onChangeText={setDraftNotes}
-              placeholder="Context or checklist details..."
-              placeholderTextColor={colors.outlineVariant}
-              multiline
-              style={[styles.input, styles.notesInput]}
-            />
-
-            <Text style={styles.fieldLabel}>Due time</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.presetsRow}
-            >
-              {TASK_DUE_PRESETS.map(preset => {
-                const active = draftDue === preset;
-                return (
-                  <Pressable
-                    key={preset}
-                    onPress={() => setDraftDue(preset)}
-                    style={[
-                      styles.presetChip,
-                      active && styles.presetChipActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.presetChipText,
-                        active && styles.presetChipTextActive,
-                      ]}
-                    >
-                      {preset}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-
-            {draftDue !== 'No due date' ? (
-              <View style={styles.togglesCard}>
-                <View style={styles.toggleRow}>
-                  <View style={styles.toggleCopy}>
-                    <Text style={styles.toggleTitle}>Smart reminders</Text>
-                    <Text style={styles.toggleSub}>
-                      24 hr &amp; 1 hr before if ≥ 24h away; 2 hr &amp; 10 min before if &lt; 24h
-                    </Text>
-                  </View>
-                  <Switch
-                    value={draftSmartReminders}
-                    onValueChange={setDraftSmartReminders}
-                    trackColor={{
-                      false: colors.outlineVariant,
-                      true: colors.secondary,
-                    }}
-                    thumbColor={colors.background}
-                  />
-                </View>
-
-                <View style={styles.divider} />
-
-                <View style={styles.toggleRow}>
-                  <View style={styles.toggleCopy}>
-                    <Text style={styles.toggleTitle}>Exact deadline alert</Text>
-                    <Text style={styles.toggleSub}>
-                      Also notify right at the scheduled time
-                    </Text>
-                  </View>
-                  <Switch
-                    value={draftDueTime}
-                    onValueChange={setDraftDueTime}
-                    trackColor={{
-                      false: colors.outlineVariant,
-                      true: colors.secondary,
-                    }}
-                    thumbColor={colors.background}
-                  />
-                </View>
+            <View style={styles.toggleRow}>
+              <View style={styles.toggleCopy}>
+                <Text style={styles.toggleTitle}>Exact deadline alert</Text>
+                <Text style={styles.toggleSub}>
+                  Also notify right at scheduled time
+                </Text>
               </View>
-            ) : null}
+              <Switch
+                value={draftDueTime}
+                onValueChange={setDraftDueTime}
+                trackColor={{
+                  false: colors.outlineVariant,
+                  true: colors.secondary,
+                }}
+                thumbColor={colors.background}
+              />
+            </View>
+          </View>
+        ) : null}
 
-            {formError ? (
-              <Text style={styles.errorText}>{formError}</Text>
-            ) : null}
+        {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
 
+        <Pressable
+          onPress={handleCreateTask}
+          accessibilityRole="button"
+          accessibilityLabel="Save Task"
+          style={({ pressed }) => [
+            styles.savePrimaryBtn,
+            pressed && styles.pressedOpacity,
+          ]}
+        >
+          <Text style={styles.savePrimaryBtnText}>
+            {editingTaskId ? 'Save Changes' : 'Save Task'}
+          </Text>
+        </Pressable>
+
+        {editingTask ? (
+          <View style={styles.sheetActionsRow}>
             <Pressable
-              onPress={handleCreateTask}
+              onPress={() => {
+                handleToggleComplete(editingTask.id);
+                setEditingTaskId(null);
+                newTaskSheetRef.current?.dismiss();
+              }}
               accessibilityRole="button"
-              accessibilityLabel="Save Task"
+              accessibilityLabel={`Mark ${editingTask.title} as ${
+                editingTask.status === 'completed' ? 'pending' : 'completed'
+              }`}
               style={({ pressed }) => [
-                styles.savePrimaryBtn,
+                styles.sheetSecondaryBtn,
                 pressed && styles.pressedOpacity,
               ]}
             >
-              <Text style={styles.savePrimaryBtnText}>Save Task</Text>
+              <Check
+                size={normalize(15)}
+                color={colors.onBackground}
+                strokeWidth={2.2}
+              />
+              <Text style={styles.sheetSecondaryBtnText}>
+                {editingTask.status === 'completed'
+                  ? 'Mark Pending'
+                  : 'Mark Completed'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                handleDeleteTask(editingTask.id);
+                setEditingTaskId(null);
+                newTaskSheetRef.current?.dismiss();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete ${editingTask.title}`}
+              style={({ pressed }) => [
+                styles.sheetDeleteBtn,
+                pressed && styles.pressedOpacity,
+              ]}
+            >
+              <Trash2
+                size={normalize(15)}
+                color={colors.error}
+                strokeWidth={1.9}
+              />
+              <Text style={styles.sheetDeleteBtnText}>Delete</Text>
             </Pressable>
           </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        ) : null}
+      </TarsyBottomSheet>
     </View>
   );
 }

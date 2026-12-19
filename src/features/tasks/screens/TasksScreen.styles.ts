@@ -45,12 +45,17 @@ export const styles = StyleSheet.create({
   },
   tabsRow: {
     flexDirection: 'row',
-    gap: normalize(spacing.gutterSm),
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: normalize(6),
     marginBottom: normalizeVertical(spacing.gutterMd),
   },
   filterTab: {
-    paddingHorizontal: normalize(spacing.gutterSm + 6),
-    paddingVertical: normalizeVertical(7),
+    flexGrow: 1,
+    height: normalizeVertical(32),
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: normalize(8),
     borderRadius: radius.full,
     backgroundColor: colors.surfaceContainer,
     borderWidth: borders.hairlineWidth,
@@ -61,7 +66,7 @@ export const styles = StyleSheet.create({
     borderColor: colors.primary,
   },
   filterTabText: {
-    ...responsiveText(typography.labelSm),
+    ...responsiveText({ ...typography.labelSm, fontSize: 10.5, lineHeight: 14 }),
     color: colors.onSurfaceVariant,
   },
   filterTabTextActive: {
@@ -70,9 +75,20 @@ export const styles = StyleSheet.create({
   listContent: {
     gap: normalizeVertical(spacing.gutterSm + 4),
   },
+  sectionHeaderRow: {
+    paddingTop: normalizeVertical(spacing.gutterSm),
+    paddingBottom: normalizeVertical(2),
+  },
+  sectionHeaderText: {
+    ...responsiveText(typography.monoSm),
+    color: colors.onSurfaceVariant,
+  },
+  sectionHeaderOverdue: {
+    color: colors.error,
+  },
   taskCard: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     backgroundColor: colors.background,
     borderWidth: borders.hairlineWidth,
     borderColor: colors.outline,
@@ -80,8 +96,19 @@ export const styles = StyleSheet.create({
     padding: normalize(spacing.gutterMd),
     gap: normalize(spacing.gutterSm + 4),
   },
+  cardRightAction: {
+    width: normalize(34),
+    height: normalize(34),
+    borderRadius: radius.full,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   taskCardCompleted: {
     backgroundColor: colors.surfaceContainer,
+  },
+  taskCardOverdue: {
+    backgroundColor: '#FEF2F2',
   },
   checkbox: {
     width: normalize(22),
@@ -168,6 +195,18 @@ export const styles = StyleSheet.create({
   reminderTextError: {
     color: colors.error,
   },
+  reschedulePill: {
+    backgroundColor: colors.surfaceContainer,
+    borderWidth: borders.hairlineWidth,
+    borderColor: colors.outline,
+    borderRadius: radius.full,
+    paddingHorizontal: normalize(9),
+    paddingVertical: normalizeVertical(3),
+  },
+  rescheduleText: {
+    ...responsiveText(typography.labelSm),
+    color: colors.onBackground,
+  },
   scheduleErrorRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -212,35 +251,15 @@ export const styles = StyleSheet.create({
     color: colors.onSurfaceVariant,
     textAlign: 'center',
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.35)',
-    justifyContent: 'center',
-    paddingHorizontal: normalize(spacing.pageMargin),
-  },
-  modalCard: {
-    backgroundColor: colors.background,
-    borderRadius: normalize(radius.lg),
-    borderWidth: borders.hairlineWidth,
-    borderColor: colors.outline,
-    padding: normalize(spacing.gutterLg),
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: normalizeVertical(spacing.gutterMd),
-  },
-  modalTitle: {
-    ...responsiveText(typography.titleLg),
-    color: colors.onBackground,
-  },
   fieldLabel: {
     ...responsiveText(typography.labelLg),
     fontFamily: fontFamilies.sansSemiBold,
     color: colors.onBackground,
     marginBottom: normalizeVertical(6),
-    marginTop: normalizeVertical(spacing.gutterSm),
+    marginTop: normalizeVertical(spacing.gutterSm + 2),
+  },
+  firstFieldLabel: {
+    marginTop: 0,
   },
   input: {
     ...responsiveText(typography.bodyMd),
@@ -253,45 +272,24 @@ export const styles = StyleSheet.create({
     paddingVertical: normalizeVertical(10),
   },
   notesInput: {
-    minHeight: normalizeVertical(68),
+    height: normalizeVertical(84),
+    minHeight: normalizeVertical(84),
+    maxHeight: normalizeVertical(84),
     textAlignVertical: 'top',
-  },
-  presetsRow: {
-    gap: normalize(spacing.gutterSm),
-    paddingVertical: normalizeVertical(2),
-  },
-  presetChip: {
-    paddingHorizontal: normalize(spacing.gutterSm + 6),
-    paddingVertical: normalizeVertical(7),
-    borderRadius: radius.full,
-    backgroundColor: colors.surfaceContainer,
-    borderWidth: borders.hairlineWidth,
-    borderColor: colors.outline,
-  },
-  presetChipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  presetChipText: {
-    ...responsiveText(typography.labelSm),
-    color: colors.onSurfaceVariant,
-  },
-  presetChipTextActive: {
-    color: colors.onPrimary,
   },
   togglesCard: {
     backgroundColor: colors.surfaceContainer,
     borderWidth: borders.hairlineWidth,
     borderColor: colors.outline,
     borderRadius: normalize(radius.md),
-    marginTop: normalizeVertical(spacing.gutterMd),
+    marginTop: normalizeVertical(spacing.gutterSm + 4),
     paddingHorizontal: normalize(spacing.gutterMd),
   },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: normalizeVertical(spacing.gutterSm + 4),
+    paddingVertical: normalizeVertical(spacing.gutterSm + 1),
     gap: normalize(spacing.gutterMd),
   },
   toggleCopy: {
@@ -317,13 +315,50 @@ export const styles = StyleSheet.create({
   savePrimaryBtn: {
     backgroundColor: colors.primary,
     borderRadius: normalize(radius.md),
-    paddingVertical: normalizeVertical(13),
+    paddingVertical: normalizeVertical(12),
     alignItems: 'center',
-    marginTop: normalizeVertical(spacing.gutterLg),
+    marginTop: normalizeVertical(spacing.gutterMd),
   },
   savePrimaryBtnText: {
     ...responsiveText(typography.titleMd),
     color: colors.onPrimary,
+  },
+  sheetActionsRow: {
+    flexDirection: 'row',
+    gap: normalize(spacing.gutterSm),
+    marginTop: normalizeVertical(spacing.gutterSm + 2),
+  },
+  sheetSecondaryBtn: {
+    flex: 1.3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: normalize(6),
+    backgroundColor: colors.surfaceContainer,
+    borderWidth: borders.hairlineWidth,
+    borderColor: colors.outline,
+    borderRadius: normalize(radius.md),
+    paddingVertical: normalizeVertical(11),
+  },
+  sheetSecondaryBtnText: {
+    ...responsiveText(typography.labelLg),
+    color: colors.onBackground,
+  },
+  sheetDeleteBtn: {
+    flex: 0.9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: normalize(6),
+    backgroundColor: colors.surfaceContainer,
+    borderWidth: borders.hairlineWidth,
+    borderColor: colors.outline,
+    borderRadius: normalize(radius.md),
+    paddingVertical: normalizeVertical(11),
+  },
+  sheetDeleteBtnText: {
+    ...responsiveText(typography.labelLg),
+    color: colors.error,
   },
   pressedOpacity: {
     opacity: 0.84,

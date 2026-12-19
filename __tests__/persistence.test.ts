@@ -6,9 +6,14 @@ import {
   REMINDER_OFFSET_ONE_HOUR_BEFORE,
   REMINDER_OFFSET_TEN_MINUTES_BEFORE,
   REMINDER_OFFSET_TWO_HOURS_BEFORE,
+  applyRelativeMinutesToTaskTime,
+  buildDefaultTaskTimeValue,
+  buildTaskDueDate,
   computeReminderTriggers,
+  formatDayOffsetLabel,
   formatTaskDueLabel,
   getTaskReminderSummary,
+  groupPendingTasks,
   resolveAdaptiveReminderOffsets,
   resolveDuePresetIso,
 } from '@/domain/types/task';
@@ -149,6 +154,61 @@ test('date helpers compute future reminder triggers and labels accurately', () =
       now,
     ),
   ).toBe('10M BEFORE');
+
+  // TimePicker helpers produce exact minute-accurate local timestamps.
+  const picked = buildTaskDueDate(
+    { dayOffset: 1, hour12: 7, minute: 37, meridiem: 'PM' },
+    now,
+  );
+  expect(picked.getHours()).toBe(19);
+  expect(picked.getMinutes()).toBe(37);
+  expect(picked.getSeconds()).toBe(0);
+  expect(formatDayOffsetLabel(0, now)).toContain('Today');
+  expect(formatDayOffsetLabel(1, now)).toContain('Tomorrow');
+
+  const defaultVal = buildDefaultTaskTimeValue(now);
+  expect(buildTaskDueDate(defaultVal, now).getTime()).toBeGreaterThan(
+    now.getTime(),
+  );
+
+  const rel30 = applyRelativeMinutesToTaskTime(30, now);
+  expect(
+    Math.round(
+      (buildTaskDueDate(rel30, now).getTime() - now.getTime()) / 60_000,
+    ),
+  ).toBe(30);
+
+  // groupPendingTasks organizes pending items chronologically into Overdue, Today, Upcoming, No due date.
+  const sections = groupPendingTasks(
+    [
+      { ...baseTask, id: 't-nodue', dueAt: null, reminderOffsets: [] },
+      { ...baseTask, id: 't-upcoming', dueAt: in30Hours, reminderOffsets: [] },
+      {
+        ...baseTask,
+        id: 't-overdue',
+        dueAt: new Date(now.getTime() - 60 * 60 * 1000).toISOString(),
+        reminderOffsets: [],
+      },
+      { ...baseTask, id: 't-today', dueAt: inOneHour, reminderOffsets: [] },
+      {
+        ...baseTask,
+        id: 't-done',
+        status: 'completed',
+        dueAt: inOneHour,
+        reminderOffsets: [],
+      },
+    ],
+    now,
+  );
+  expect(sections.map(s => s.key)).toEqual([
+    'overdue',
+    'today',
+    'upcoming',
+    'no_due',
+  ]);
+  expect(sections.every(s => s.data.every(t => t.status === 'pending'))).toBe(
+    true,
+  );
 });
 
 test('creating memory or task displays confirmation notification with title', async () => {

@@ -75,6 +75,122 @@ const MONTHS_SHORT = [
   'Dec',
 ] as const;
 
+const WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+export type Meridiem = 'AM' | 'PM';
+
+export interface TaskTimeValue {
+  dayOffset: number;
+  hour12: number;
+  minute: number;
+  meridiem: Meridiem;
+}
+
+/**
+ * Converts a local Date into a TaskTimeValue relative to `now`.
+ */
+export function dateToTaskTimeValue(
+  target: Date,
+  now: Date = new Date(),
+): TaskTimeValue {
+  const startOfNow = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  ).getTime();
+  const startOfTarget = new Date(
+    target.getFullYear(),
+    target.getMonth(),
+    target.getDate(),
+  ).getTime();
+  const dayOffset = Math.max(
+    0,
+    Math.round((startOfTarget - startOfNow) / 86_400_000),
+  );
+  const hours24 = target.getHours();
+  const meridiem: Meridiem = hours24 >= 12 ? 'PM' : 'AM';
+  const hour12 = hours24 % 12 || 12;
+  return {
+    dayOffset,
+    hour12,
+    minute: target.getMinutes(),
+    meridiem,
+  };
+}
+
+/**
+ * Defaults the task time picker to 1 hour ahead, rounded cleanly to 5 minutes.
+ */
+export function buildDefaultTaskTimeValue(
+  now: Date = new Date(),
+): TaskTimeValue {
+  const rounded = new Date(now.getTime() + 60 * 60 * 1000);
+  const mins = rounded.getMinutes();
+  const ceilMins = Math.ceil(mins / 5) * 5;
+  rounded.setMinutes(ceilMins, 0, 0);
+  return dateToTaskTimeValue(rounded, now);
+}
+
+/**
+ * Builds a TaskTimeValue for N minutes from `now` (handy for "In 30m" / "In 1h" presets).
+ */
+export function applyRelativeMinutesToTaskTime(
+  minutesFromNow: number,
+  now: Date = new Date(),
+): TaskTimeValue {
+  const target = new Date(now.getTime() + minutesFromNow * 60_000);
+  target.setSeconds(0, 0);
+  return dateToTaskTimeValue(target, now);
+}
+
+/**
+ * Converts a TaskTimeValue back into a concrete local Date relative to `now`.
+ */
+export function buildTaskDueDate(
+  value: TaskTimeValue,
+  now: Date = new Date(),
+): Date {
+  const target = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + Math.max(0, value.dayOffset),
+  );
+  const normalizedHour12 = Math.min(12, Math.max(1, value.hour12));
+  const hour24 =
+    value.meridiem === 'AM'
+      ? normalizedHour12 === 12
+        ? 0
+        : normalizedHour12
+      : normalizedHour12 === 12
+        ? 12
+        : normalizedHour12 + 12;
+  const minute = Math.min(59, Math.max(0, value.minute));
+  target.setHours(hour24, minute, 0, 0);
+  return target;
+}
+
+/**
+ * Formats a day offset (0 = Today, 1 = Tomorrow, etc.) with weekday and calendar date.
+ */
+export function formatDayOffsetLabel(
+  dayOffset: number,
+  now: Date = new Date(),
+): string {
+  const target = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + Math.max(0, dayOffset),
+  );
+  const datePart = `${MONTHS_SHORT[target.getMonth()]} ${target.getDate()}`;
+  if (dayOffset === 0) {
+    return `Today · ${datePart}`;
+  }
+  if (dayOffset === 1) {
+    return `Tomorrow · ${datePart}`;
+  }
+  return `${WEEKDAYS_SHORT[target.getDay()]}, ${datePart}`;
+}
+
 /**
  * Resolves a quick due-time preset into a future ISO timestamp relative to `now`.
  */
@@ -296,6 +412,77 @@ export function getTaskReminderSummary(
     return `${preDeadline.join(' · ')} BEFORE`;
   }
   return 'DUE TIME';
+}
+
+export type TaskSectionKey = 'overdue' | 'today' | 'upcoming' | 'no_due';
+
+export interface TaskSection {
+  key: TaskSectionKey;
+  title: string;
+  data: TaskRecord[];
+}
+
+/**
+ * Groups pending tasks into chronological sections: Overdue, Today, Upcoming, and No due date.
+ */
+export function groupPendingTasks(
+  tasks: TaskRecord[],
+  now: Date = new Date(),
+): TaskSection[] {
+  const pending = tasks.filter(task => task.status === 'pending');
+  const nowMs = now.getTime();
+  const startOfTomorrowMs = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+  ).getTime();
+
+  const overdue: TaskRecord[] = [];
+  const today: TaskRecord[] = [];
+  const upcoming: TaskRecord[] = [];
+  const noDue: TaskRecord[] = [];
+
+  for (const task of pending) {
+    if (!task.dueAt) {
+      noDue.push(task);
+      continue;
+    }
+    const dueMs = new Date(task.dueAt).getTime();
+    if (Number.isNaN(dueMs)) {
+      noDue.push(task);
+      continue;
+    }
+    if (dueMs <= nowMs) {
+      overdue.push(task);
+    } else if (dueMs < startOfTomorrowMs) {
+      today.push(task);
+    } else {
+      upcoming.push(task);
+    }
+  }
+
+  const byDueAsc = (a: TaskRecord, b: TaskRecord) =>
+    new Date(a.dueAt!).getTime() - new Date(b.dueAt!).getTime();
+
+  overdue.sort(byDueAsc);
+  today.sort(byDueAsc);
+  upcoming.sort(byDueAsc);
+
+  const sections: TaskSection[] = [];
+  if (overdue.length > 0) {
+    sections.push({ key: 'overdue', title: 'OVERDUE', data: overdue });
+  }
+  if (today.length > 0) {
+    sections.push({ key: 'today', title: 'TODAY', data: today });
+  }
+  if (upcoming.length > 0) {
+    sections.push({ key: 'upcoming', title: 'UPCOMING', data: upcoming });
+  }
+  if (noDue.length > 0) {
+    sections.push({ key: 'no_due', title: 'NO DUE DATE', data: noDue });
+  }
+
+  return sections;
 }
 
 export function createInitialSeedTasks(now: Date = new Date()): TaskRecord[] {

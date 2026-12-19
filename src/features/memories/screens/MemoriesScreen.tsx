@@ -1,15 +1,15 @@
+import { BottomSheetModal, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { Plus, Search, Tag, Trash2, X } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   FlatList,
-  KeyboardAvoidingView,
-  Modal,
   Pressable,
   ScrollView,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   MEMORY_TYPE_LABELS,
@@ -19,7 +19,7 @@ import {
   normalizeMemoryTags,
   searchMemoryRecords,
 } from '@/domain/types/memory';
-import { useResponsive } from '@/shared';
+import { TarsyBottomSheet, useResponsive } from '@/shared';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
   createMemoryWithNotification,
@@ -27,6 +27,15 @@ import {
 } from '@/store/slices/memoriesSlice';
 import { colors, spacing, tabularNumsStyle } from '@/theme';
 import { styles } from './MemoriesScreen.styles';
+
+const COMPOSER_MEMORY_TYPES: readonly MemoryType[] = [
+  'personal_fact',
+  'technical_note',
+  'decision',
+  'learning',
+  'idea',
+  'project_note',
+];
 
 const FILTER_OPTIONS: readonly { key: 'all' | MemoryType; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -47,13 +56,15 @@ export function MemoriesScreen() {
   const insets = useSafeAreaInsets();
   const { normalize, normalizeFont, isTablet } = useResponsive();
 
+  const newMemorySheetRef = useRef<BottomSheetModal>(null);
+  const detailSheetRef = useRef<BottomSheetModal>(null);
+
   const [query, setQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<'all' | MemoryType>('all');
   const [selectedMemory, setSelectedMemory] = useState<MemoryRecord | null>(
     null,
   );
 
-  const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftContent, setDraftContent] = useState('');
   const [draftType, setDraftType] = useState<MemoryType>('personal_fact');
@@ -68,13 +79,23 @@ export function MemoriesScreen() {
     [activeFilter, memories, query],
   );
 
+  const previewTags = useMemo(
+    () => normalizeMemoryTags(draftTags.split(',')).slice(0, 6),
+    [draftTags],
+  );
+
   const handleOpenComposer = () => {
     setDraftTitle('');
     setDraftContent('');
     setDraftType('personal_fact');
     setDraftTags('');
     setFormError(null);
-    setIsComposerOpen(true);
+    newMemorySheetRef.current?.present();
+  };
+
+  const handleOpenDetail = (memory: MemoryRecord) => {
+    setSelectedMemory(memory);
+    detailSheetRef.current?.present();
   };
 
   const handleSaveMemory = () => {
@@ -95,13 +116,14 @@ export function MemoriesScreen() {
         source: 'user_entered',
       }),
     );
-    setIsComposerOpen(false);
+    newMemorySheetRef.current?.dismiss();
   };
 
   const handleDeleteMemory = (id: string) => {
     dispatch(removeMemory(id));
     if (selectedMemory?.id === id) {
       setSelectedMemory(null);
+      detailSheetRef.current?.dismiss();
     }
   };
 
@@ -260,7 +282,7 @@ export function MemoriesScreen() {
         }
         renderItem={({ item }) => (
           <Pressable
-            onPress={() => setSelectedMemory(item)}
+            onPress={() => handleOpenDetail(item)}
             style={({ pressed }) => [
               styles.memoryCard,
               pressed && styles.cardPressed,
@@ -313,171 +335,170 @@ export function MemoriesScreen() {
         )}
       />
 
-      {/* Detail Modal */}
-      <Modal
-        visible={selectedMemory !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setSelectedMemory(null)}
+      {/* Memory Detail Bottom Sheet */}
+      <TarsyBottomSheet
+        ref={detailSheetRef}
+        eyebrow={
+          selectedMemory
+            ? MEMORY_TYPE_LABELS[selectedMemory.type].toUpperCase()
+            : 'MEMORY'
+        }
+        title={selectedMemory?.title ?? 'Memory'}
+        subtitle={
+          selectedMemory
+            ? `Saved ${formatMemoryDateLabel(selectedMemory.createdAt)}`
+            : undefined
+        }
+        onDismiss={() => setSelectedMemory(null)}
+        closeAccessibilityLabel="Close memory details"
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            {selectedMemory ? (
-              <>
-                <View style={styles.modalHeader}>
-                  <View style={styles.typeBadge}>
-                    <Text style={styles.typeBadgeText}>
-                      {MEMORY_TYPE_LABELS[selectedMemory.type]}
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={() => setSelectedMemory(null)}
-                    hitSlop={10}
-                    accessibilityLabel="Close memory details"
-                  >
-                    <X
-                      size={normalize(20)}
-                      color={colors.onBackground}
-                      strokeWidth={1.9}
-                    />
-                  </Pressable>
-                </View>
-
-                <Text style={styles.modalTitle}>{selectedMemory.title}</Text>
-                <Text style={[styles.modalMeta, tabularNumsStyle]}>
-                  {`Saved ${formatMemoryDateLabel(selectedMemory.createdAt)}`}
-                </Text>
-                <ScrollView
-                  style={styles.modalBodyScroll}
-                  showsVerticalScrollIndicator
-                >
-                  <Text style={styles.modalBody}>{selectedMemory.content}</Text>
-                </ScrollView>
-
-                <View style={styles.tagsRow}>
-                  {selectedMemory.tags.map(tag => (
-                    <View key={tag} style={styles.tagPill}>
-                      <Text style={styles.tagText}>{`#${tag}`}</Text>
-                    </View>
-                  ))}
-                </View>
-              </>
-            ) : null}
-          </View>
-        </View>
-      </Modal>
-
-      {/* New Memory Modal */}
-      <Modal
-        visible={isComposerOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setIsComposerOpen(false)}
-      >
-        <KeyboardAvoidingView style={styles.modalBackdrop} behavior="padding">
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>New Memory</Text>
-              <Pressable
-                onPress={() => setIsComposerOpen(false)}
-                hitSlop={10}
-                accessibilityLabel="Cancel new memory"
-              >
-                <X
-                  size={normalize(20)}
-                  color={colors.onBackground}
-                  strokeWidth={1.9}
-                />
-              </Pressable>
-            </View>
-
-            <Text style={styles.fieldLabel}>Title</Text>
-            <TextInput
-              value={draftTitle}
-              onChangeText={text => {
-                setDraftTitle(text);
-                if (formError) {
-                  setFormError(null);
-                }
-              }}
-              placeholder="e.g., Fix Gradle autolinking error"
-              placeholderTextColor={colors.outlineVariant}
-              style={styles.input}
-            />
-
-            <Text style={styles.fieldLabel}>Type</Text>
+        {selectedMemory ? (
+          <>
             <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.typePickerRow}
+              style={styles.detailBodyScroll}
+              showsVerticalScrollIndicator
             >
-              {(Object.keys(MEMORY_TYPE_LABELS) as MemoryType[]).map(key => {
-                const active = draftType === key;
-                return (
-                  <Pressable
-                    key={key}
-                    onPress={() => setDraftType(key)}
-                    style={[
-                      styles.filterChip,
-                      active && styles.filterChipActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.filterChipText,
-                        active && styles.filterChipTextActive,
-                      ]}
-                    >
-                      {MEMORY_TYPE_LABELS[key]}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+              <Text style={styles.detailBody}>{selectedMemory.content}</Text>
             </ScrollView>
 
-            <Text style={styles.fieldLabel}>Note</Text>
-            <TextInput
-              value={draftContent}
-              onChangeText={text => {
-                setDraftContent(text);
-                if (formError) {
-                  setFormError(null);
-                }
-              }}
-              placeholder="Write the solution, decision, or insight..."
-              placeholderTextColor={colors.outlineVariant}
-              multiline
-              style={[styles.input, styles.multilineInput]}
-            />
-
-            <Text style={styles.fieldLabel}>Tags (comma separated)</Text>
-            <TextInput
-              value={draftTags}
-              onChangeText={setDraftTags}
-              placeholder="e.g., android, gradle, mmkv"
-              placeholderTextColor={colors.outlineVariant}
-              autoCapitalize="none"
-              style={styles.input}
-            />
-
-            {formError ? (
-              <Text style={styles.errorText}>{formError}</Text>
+            {selectedMemory.tags.length > 0 ? (
+              <View style={styles.tagsRow}>
+                <Tag
+                  size={normalize(12)}
+                  color={colors.onSurfaceVariant}
+                  strokeWidth={1.8}
+                />
+                {selectedMemory.tags.map(tag => (
+                  <View key={tag} style={styles.tagPill}>
+                    <Text style={styles.tagText}>{`#${tag}`}</Text>
+                  </View>
+                ))}
+              </View>
             ) : null}
 
             <Pressable
-              onPress={handleSaveMemory}
+              onPress={() => handleDeleteMemory(selectedMemory.id)}
               accessibilityRole="button"
-              accessibilityLabel="Save Memory"
+              accessibilityLabel={`Delete ${selectedMemory.title}`}
               style={({ pressed }) => [
-                styles.savePrimaryBtn,
+                styles.detailDeleteBtn,
                 pressed && styles.pressedOpacity,
               ]}
             >
-              <Text style={styles.savePrimaryBtnText}>Save Memory</Text>
+              <Trash2
+                size={normalize(15)}
+                color={colors.error}
+                strokeWidth={1.8}
+              />
+              <Text style={styles.detailDeleteText}>Delete Memory</Text>
             </Pressable>
+          </>
+        ) : null}
+      </TarsyBottomSheet>
+
+      {/* New Memory Gorhom Bottom Sheet */}
+      <TarsyBottomSheet
+        ref={newMemorySheetRef}
+        eyebrow="MEMORY VAULT"
+        title="New Memory"
+        subtitle="Store a note, preference, or key detail locally."
+        closeAccessibilityLabel="Cancel new memory"
+      >
+        <Text style={[styles.fieldLabel, styles.firstFieldLabel]}>Category</Text>
+        <GestureScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.typePickerRow}
+        >
+          {COMPOSER_MEMORY_TYPES.map(key => {
+            const active = draftType === key;
+            return (
+              <Pressable
+                key={key}
+                onPress={() => setDraftType(key)}
+                style={[
+                  styles.filterChip,
+                  active && styles.filterChipActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    active && styles.filterChipTextActive,
+                  ]}
+                >
+                  {MEMORY_TYPE_LABELS[key]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </GestureScrollView>
+
+        <Text style={styles.fieldLabel}>Title</Text>
+        <BottomSheetTextInput
+          value={draftTitle}
+          onChangeText={text => {
+            setDraftTitle(text);
+            if (formError) {
+              setFormError(null);
+            }
+          }}
+          placeholder="e.g., Apartment Wi-Fi & gate code"
+          placeholderTextColor={colors.outlineVariant}
+          style={styles.input}
+        />
+
+        <Text style={styles.fieldLabel}>Note details</Text>
+        <BottomSheetTextInput
+          value={draftContent}
+          onChangeText={text => {
+            setDraftContent(text);
+            if (formError) {
+              setFormError(null);
+            }
+          }}
+          placeholder="Write all important details to remember..."
+          placeholderTextColor={colors.outlineVariant}
+          multiline
+          numberOfLines={3}
+          scrollEnabled
+          style={[styles.input, styles.multilineInput]}
+        />
+
+        <Text style={styles.fieldLabel}>Tags (comma separated)</Text>
+        <BottomSheetTextInput
+          value={draftTags}
+          onChangeText={setDraftTags}
+          placeholder="e.g., home, wifi, routine"
+          placeholderTextColor={colors.outlineVariant}
+          autoCapitalize="none"
+          style={styles.input}
+        />
+
+        {previewTags.length > 0 ? (
+          <View style={styles.previewTagsRow}>
+            {previewTags.map(tag => (
+              <View key={tag} style={styles.tagPill}>
+                <Text style={styles.tagText}>{`#${tag}`}</Text>
+              </View>
+            ))}
           </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        ) : null}
+
+        {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
+
+        <Pressable
+          onPress={handleSaveMemory}
+          accessibilityRole="button"
+          accessibilityLabel="Save Memory"
+          style={({ pressed }) => [
+            styles.savePrimaryBtn,
+            pressed && styles.pressedOpacity,
+          ]}
+        >
+          <Text style={styles.savePrimaryBtnText}>Save Memory</Text>
+        </Pressable>
+      </TarsyBottomSheet>
     </View>
   );
 }

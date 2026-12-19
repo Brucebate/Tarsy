@@ -182,49 +182,44 @@ export const styles = StyleSheet.create({
     color: colors.onSurfaceVariant,
     textAlign: 'center',
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.35)',
-    justifyContent: 'center',
-    paddingHorizontal: normalize(spacing.pageMargin),
-  },
-  modalCard: {
-    backgroundColor: colors.background,
-    borderRadius: normalize(radius.lg),
-    borderWidth: borders.hairlineWidth,
-    borderColor: colors.outline,
-    padding: normalize(spacing.gutterLg),
-    maxHeight: '82%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  detailBodyScroll: {
+    maxHeight: normalizeVertical(280),
     marginBottom: normalizeVertical(spacing.gutterMd),
   },
-  modalTitle: {
-    ...responsiveText(typography.titleLg),
-    color: colors.onBackground,
-  },
-  modalMeta: {
-    ...responsiveText(typography.monoSm),
-    color: colors.onSurfaceVariant,
-    marginTop: normalizeVertical(4),
-    marginBottom: normalizeVertical(spacing.gutterMd),
-  },
-  modalBodyScroll: {
-    maxHeight: normalizeVertical(300),
-    marginBottom: normalizeVertical(spacing.gutterMd),
-  },
-  modalBody: {
+  detailBody: {
     ...responsiveText(typography.bodyLg),
     color: colors.onBackground,
+  },
+  detailDeleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: normalize(6),
+    marginTop: normalizeVertical(spacing.gutterLg),
+    paddingVertical: normalizeVertical(11),
+    borderRadius: normalize(radius.md),
+    backgroundColor: colors.surfaceContainer,
+    borderWidth: borders.hairlineWidth,
+    borderColor: colors.outline,
+  },
+  detailDeleteText: {
+    ...responsiveText(typography.labelLg),
+    color: colors.error,
   },
   fieldLabel: {
     ...responsiveText(typography.labelLg),
     fontFamily: fontFamilies.sansSemiBold,
     color: colors.onBackground,
     marginBottom: normalizeVertical(6),
+    marginTop: normalizeVertical(spacing.gutterSm + 2),
+  },
+  firstFieldLabel: {
+    marginTop: 0,
+  },
+  previewTagsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: normalize(6),
     marginTop: normalizeVertical(spacing.gutterSm),
   },
   input: {
@@ -238,7 +233,9 @@ export const styles = StyleSheet.create({
     paddingVertical: normalizeVertical(10),
   },
   multilineInput: {
-    minHeight: normalizeVertical(88),
+    height: normalizeVertical(84),
+    minHeight: normalizeVertical(84),
+    maxHeight: normalizeVertical(84),
     textAlignVertical: 'top',
   },
   typePickerRow: {
@@ -253,9 +250,9 @@ export const styles = StyleSheet.create({
   savePrimaryBtn: {
     backgroundColor: colors.primary,
     borderRadius: normalize(radius.md),
-    paddingVertical: normalizeVertical(13),
+    paddingVertical: normalizeVertical(12),
     alignItems: 'center',
-    marginTop: normalizeVertical(spacing.gutterLg),
+    marginTop: normalizeVertical(spacing.gutterMd),
   },
   savePrimaryBtnText: {
     ...responsiveText(typography.titleMd),
